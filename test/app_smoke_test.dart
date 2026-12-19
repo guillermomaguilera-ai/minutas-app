@@ -28,7 +28,12 @@ void main() {
 
   tearDownAll(() {
     s.system.dispose();
-    tmp.deleteSync(recursive: true);
+    s.db.close();
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {
+      // Windows: archivos aún abiertos por complementos; temporal del sistema
+    }
   });
 
   test('servicios, demo, minuta y DOCX', () async {

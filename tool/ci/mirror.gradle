@@ -1,0 +1,22 @@
+// Script de inicio de Gradle para CI (se copia a ~/.gradle/init.d/).
+// Maven Central a través del espejo de Google, para evitar el límite 429.
+def mirror = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def fix = { RepositoryHandler repos ->
+    repos.all { r ->
+        if (r instanceof MavenArtifactRepository) {
+            def u = r.url.toString()
+            if (u.contains('repo.maven.apache.org') || u.contains('repo1.maven.org')) { r.url = mirror }
+        }
+    }
+}
+beforeSettings { settings ->
+    settings.pluginManagement.repositories { google(); maven { url mirror }; gradlePluginPortal() }
+    fix(settings.pluginManagement.repositories)
+    settings.dependencyResolutionManagement.repositories.whenObjectAdded { fix(settings.dependencyResolutionManagement.repositories) }
+    settings.gradle.settingsEvaluated { s -> fix(s.dependencyResolutionManagement.repositories); fix(s.pluginManagement.repositories) }
+    settings.gradle.beforeProject { p -> fix(p.repositories); fix(p.buildscript.repositories); p.repositories.whenObjectAdded { fix(p.repositories) } }
+}
+allprojects {
+    buildscript { fix(repositories) }
+    fix(repositories)
+}

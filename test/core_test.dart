@@ -28,7 +28,15 @@ Uint8List tone(int ms, {int sr = 16000, double f = 440}) {
 void main() {
   late Directory tmp;
   setUp(() => tmp = Directory.systemTemp.createTempSync('minutas_test'));
-  tearDown(() => tmp.deleteSync(recursive: true));
+  // En Windows un archivo abierto no se puede borrar: algunas pruebas simulan un
+  // cierre inesperado dejando archivos abiertos a propósito.
+  tearDown(() {
+    try {
+      tmp.deleteSync(recursive: true);
+    } on FileSystemException {
+      // temporal del sistema; se limpia luego
+    }
+  });
 
   group('base de datos', () {
     test('migraciones versionadas y reapertura', () {
