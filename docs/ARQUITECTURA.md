@@ -56,3 +56,16 @@ Los textos de la interfaz pasan por `tr()` (`lib/core/i18n/strings.dart`). Para 
 agregar un mapa con las mismas claves y registrar el código. El generador por reglas es
 específico del español; otro idioma requiere otra implementación del contrato. Parte de
 los textos de pantallas todavía están escritos directamente en español (pendiente migrarlos a `tr()`).
+
+## Versión 2
+- `core/llm/llm_client.dart`: contrato `LlmClient` (JSON con esquema, texto, cancelar). Implementación
+  `engines/llama/llama_client.dart` (llamadart). `app/llm_service.dart` carga el modelo bajo demanda y lo libera sin uso.
+- `core/minutes/llm_minutes.dart`: `LlmMinutesGenerator` parte de la minuta por reglas, pide al modelo elementos por
+  bloques de transcripción con un esquema cuyo campo `segmentos` es un enum de los ids reales, valida (evidencia,
+  decisión explícita, responsable conocido, fechas con el intérprete de la v1), fusiona sin perder decisiones/tareas
+  explícitas de las reglas, amplía notas y redacta resumen y títulos. Id del motor: `llm-local:<modelo>+rules-es-1`.
+- `core/search/meeting_search.dart`: consulta FTS5 (`search_index`, bm25) y respuesta con citas F1..Fn restringidas por esquema.
+- `core/tasks/task_board.dart`: tablero leído de la última versión de cada minuta; los cambios guardan una versión nueva.
+- Base de datos v2: tablas `photos` y `search_index` (FTS5, `unicode61 remove_diacritics 2`); el índice se reconstruye
+  al migrar y se actualiza al guardar transcripciones, ediciones y notas.
+- Fotos: `AppServices.addPhoto` decodifica, orienta y reduce en un isolate, y guarda el JPEG cifrado como asset `photo`.

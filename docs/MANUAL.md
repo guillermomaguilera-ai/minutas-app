@@ -85,4 +85,34 @@ Para sus propias plantillas ver PLANTILLAS.md y **Plantillas > Cargar .docx**.
 | No se detecta sonido | Revise el micrófono elegido y los permisos del sistema |
 | Hablante mal identificado | Pestaña Hablantes > Asignar persona; mejore las muestras de voz |
 | Formato de audio no admitido | Convierta a WAV PCM 16 bits |
+| "Redactar con IA local" deshabilitado | Instale y elija un modelo de lenguaje en Configuración > Modelos locales |
+| La IA local tarda mucho | Normal en equipos sin GPU; en Android use el modelo 1.7B o el motor por reglas |
 | Windows advierte al instalar (SmartScreen) | El instalador no está firmado con certificado de código: "Más información > Ejecutar de todas formas" |
+
+## 12. Novedades de la versión 2
+
+### IA local para redactar la minuta (opcional)
+1. **Configuración > Modelos locales > Modelo de lenguaje**: descargue el recomendado (Windows: Qwen3-4B, 2,5 GB;
+   Android: Qwen3-1.7B, 1,1 GB) o importe un .gguf.
+2. En la pestaña **Minuta**, **Redactar con IA local**. Tarda varios minutos según el equipo y el largo de la reunión
+   (barra de progreso y botón para cancelar). Las secciones que usted editó se conservan.
+3. Los elementos de la IA llevan la etiqueta "IA local" y sus citas a la transcripción. Las decisiones sin respaldo explícito
+   quedan marcadas "a revisar". Si el modelo falla, la minuta se genera con el motor por reglas y se avisa.
+
+### Preguntale a tus reuniones
+Sección **Preguntar** del menú. Escriba la pregunta ("¿qué decidimos sobre el proveedor de paneles?").
+**Preguntar** redacta una respuesta con la IA local citando las fuentes; **Sólo buscar** lista los fragmentos sin IA.
+Cada fuente tiene ▶ para escuchar ese momento y un botón para abrir la reunión en ese punto.
+Si no hay respaldo en las reuniones, lo dice y no inventa.
+
+### Notas propias y fotos durante la reunión
+- Mientras graba, escriba una nota en el campo **Nota** y pulse Enviar: queda anclada al minuto exacto.
+- **Foto**: en Android abre la cámara; en Windows pega una captura del portapapeles (Win+Shift+S) o elige un archivo.
+- Después, pestaña **Notas y fotos** de la reunión: editar, borrar, cambiar epígrafe o minuto.
+- En la minuta aparecen las secciones "Notas propias" e "Imágenes de la reunión"; en Word, con las plantillas de ejemplo.
+
+### Tablero de tareas
+Sección **Tareas** del menú: todas las tareas de todas las reuniones. Filtros Abiertas / Vencidas / Todas / Completadas
+y por persona; vista lista o columnas (arrastrar para cambiar estado). Tocar una tarea permite cambiar estado,
+responsable y plazo (queda registrado como nueva versión de la minuta). Al iniciar una reunión con las mismas personas,
+aparece la tarjeta **Pendientes de reuniones anteriores**.

@@ -21,3 +21,21 @@ Requisitos mínimos sugeridos: 4 GB de RAM (perfil equilibrado), 8 GB para el pe
 Motor de inferencia: ONNX Runtime incluido en sherpa-onnx 2.0.4 (Apache-2.0).
 En Android, si el equipo está caliente o con batería baja (< 20 % sin cargar) el
 procesamiento usa un solo hilo.
+
+## Modelo de lenguaje (opcional, v2)
+Redacta la minuta y responde preguntas sobre las reuniones. Se elige en
+**Configuración > Modelos locales > Modelo de lenguaje** ("Ninguno" usa sólo el motor por reglas).
+
+| Modelo | Uso | Descarga | RAM mín. | Licencia |
+|---|---|---|---|---|
+| Qwen3-4B-Instruct-2507 Q4_K_M (GGUF) | Predeterminado en Windows | 2,50 GB | 4,5 GB | Apache-2.0 |
+| Qwen3-1.7B Q4_K_M (GGUF) | Predeterminado en Android | 1,11 GB | 2,5 GB | Apache-2.0 |
+
+Origen: conversiones GGUF de Unsloth en Hugging Face, fijadas a una revisión concreta y
+verificadas con SHA-256:
+- Qwen3-4B: `3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597`
+- Qwen3-1.7B: `b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897`
+
+Motor: llama.cpp mediante llamadart 0.32 (MIT). Contexto: 8192 tokens en Windows, 4096 en Android.
+Windows incluye CPU y Vulkan; Android usa CPU. El modelo se carga al usarlo y se libera tras 3 minutos sin uso.
+También se puede importar un .gguf descargado por otro medio.

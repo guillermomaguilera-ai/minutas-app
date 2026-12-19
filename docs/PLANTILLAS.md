@@ -27,6 +27,11 @@ Responsable y plazo muestran "Sin asignar" / "Sin fecha definida" si no se expre
 
 ## Imágenes `{{%nombre}}`
 `{{%diagrama_decisiones}}` (en un párrafo propio) se reemplaza por el diagrama de decisiones en PNG.
+`{{%fotos}}` (v2) se reemplaza por todas las fotos de la reunión, cada una seguida de su epígrafe y minuto
+(o "Sin imágenes registradas.").
+
+## Bloque de notas propias (v2)
+`{{#notas}} … {{/notas}}` repite su contenido por cada nota, con los campos `{{texto}}`, `{{ampliacion}}` y `{{minuto}}`.
 
 ## Documentos sin marcadores
 Al cargarlos, el **asistente de mapeo** lista los párrafos y permite elegir qué dato va en

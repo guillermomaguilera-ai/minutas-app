@@ -1,4 +1,25 @@
-# Estado del proyecto (versión 1.0.0, 19/12/2026)
+# Estado del proyecto (versión 2.0.0, 19/12/2026)
+
+## Novedades de la versión 2.0.0 (verificadas con pruebas en Linux)
+- **IA local que redacta la minuta (opcional)**: modelo de lenguaje GGUF (Qwen3) ejecutado con llama.cpp
+  (llamadart) en el propio equipo. Cada elemento debe citar fragmentos reales de la transcripción
+  (la salida está restringida por esquema JSON a los identificadores existentes); se descartan los que no
+  citan nada, una "decisión" sin respaldo explícito baja a propuesta/pendiente o queda "a revisar",
+  el responsable debe ser un hablante o persona conocida. Si el modelo no está o falla, se usa el motor
+  por reglas de la v1. Medido con un modelo real (ver PRUEBAS_Y_MEDICIONES.md).
+- **Preguntale a tus reuniones**: índice de búsqueda FTS5 dentro de la base cifrada (sin acentos ni
+  mayúsculas); respuesta redactada por la IA local sólo con citas a fragmentos recuperados, cada una con
+  botón para escuchar ese momento del audio. Sin modelo, muestra los fragmentos encontrados.
+- **Notas propias** con marca de tiempo durante la grabación (o agregadas después); en la minuta aparecen
+  textuales con lo que se decía en ese momento y, con IA local, una ampliación marcada como "no es una cita".
+- **Tablero de tareas entre reuniones**: todas las tareas de todas las minutas, filtros por estado y persona,
+  vista lista o columnas; cambiar estado/responsable/plazo guarda una nueva versión de la minuta.
+  Al grabar o abrir una reunión con las mismas personas se muestran sus pendientes anteriores.
+- **Fotos de pizarra o presentación**: cámara (Android), portapapeles/captura o archivo (Windows); se
+  orientan, reducen a 2000 px, se guardan cifradas, ancladas a un minuto, y aparecen en la minuta y en el
+  Word (`{{%fotos}}`). Se incluyen en los paquetes .minuta.
+- Migración automática de bases v1 a v2 (probada).
+
 
 ## Terminado y verificado con pruebas
 - Base de datos cifrada con migraciones versionadas; archivos cifrados con verificación de integridad.
@@ -28,8 +49,13 @@
 - **DOCX en Microsoft Word**: verificado sólo con LibreOffice.
 - **Internacionalización**: arquitectura lista, pero parte de los textos de pantallas aún no pasan por `tr()`.
 
+- **IA local en Android y en Windows**: medida sólo en Linux x86-64 (CPU). No medida en un teléfono real
+  (tiempo, memoria, temperatura) ni con aceleración Vulkan en Windows.
+- **Fotos con la cámara**: el flujo usa la cámara del sistema; no probado en un teléfono real.
+  Fotos en Word: verificadas sólo con LibreOffice.
+
 ## Pendiente
-- Motor de minutas con un modelo de lenguaje local (adaptador al contrato `MinutesGenerator`); hoy es por reglas.
+- Chat con varias preguntas encadenadas (hoy cada pregunta es independiente).
 - Importación de MP3/M4A/OGG (hoy sólo WAV PCM 16 bits).
 - Firma de código del instalador de Windows y clave de publicación de Android (configuración lista, faltan los certificados).
 - APK para teléfonos de 32 bits (excluido para reducir tamaño).

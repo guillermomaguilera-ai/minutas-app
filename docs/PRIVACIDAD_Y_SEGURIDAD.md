@@ -41,3 +41,12 @@ Si el cifrado de la base no estuviera disponible, la app lo muestra en un aviso 
 - Plantillas: se rechazan .doc, documentos con macros (`vbaProject.bin`, tipos *macroEnabled*), dañados, > 50 MB o con rutas sospechosas.
 - Paquetes: contraseña, autenticación GCM de cada entrada, SHA-256 de cada archivo, límite de tamaño; nunca sobrescriben datos.
 - La transcripción se trata como datos: el generador de minutas no ejecuta instrucciones contenidas en lo dicho.
+
+## Versión 2 (IA local, búsqueda y fotos)
+- El modelo de lenguaje corre en el equipo (llama.cpp). Ni la transcripción, ni las preguntas, ni las respuestas salen del dispositivo.
+  La única conexión es la descarga del modelo, cuando el usuario la pide.
+- La transcripción se envía al modelo entre delimitadores, con `<` y `>` escapados, y con la instrucción de ignorar órdenes
+  contenidas en los datos. Además, ninguna decisión del modelo se acepta sin un fragmento citado que la respalde
+  (una prueba incluye una frase de inyección y verifica que no genera una decisión).
+- El índice de búsqueda vive dentro de la misma base cifrada (no hay archivo de índice aparte).
+- Las fotos se guardan cifradas (AES-256-GCM) como el audio; las miniaturas se descifran sólo en memoria.
