@@ -62,7 +62,8 @@ void main() {
   testWidgets('navegación principal y pestañas de una reunión', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1280, 900));
     final state = AppState(s);
-    await tester.pumpWidget(MaterialApp(home: AppScope(state: state, child: const Shell())));
+    // Igual que main.dart: AppScope sobre el Navigator, para que lo vean las pantallas apiladas.
+    await tester.pumpWidget(MaterialApp(builder: (c, child) => AppScope(state: state, child: child!), home: const Shell()));
     await tester.pumpAndSettle();
     expect(find.text('Reuniones'), findsWidgets);
     expect(find.textContaining('demostración'), findsWidgets);
@@ -71,8 +72,25 @@ void main() {
       await tester.pumpAndSettle();
     }
     expect(find.text('Modelos locales'), findsOneWidget);
+    // Cada pantalla de Configuración se abre encima (Navigator.push) sin errores.
+    for (final label in ['Modelos locales', 'Plantillas Word', 'Almacenamiento y retención', 'Glosario', 'Copias de seguridad y transferencia', 'Acerca de, privacidad y limitaciones']) {
+      await tester.tap(find.text(label));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull, reason: label);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    // Abrir una reunión desde la lista (también apilada).
+    await tester.tap(find.text('Reuniones').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('demostración').first);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    expect(find.text('Notas y fotos'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     final id = s.repo.meetings().firstWhere((m) => m.isDemo).id;
-    await tester.pumpWidget(MaterialApp(home: AppScope(state: state, child: MeetingScreen(meetingId: id))));
+    await tester.pumpWidget(MaterialApp(builder: (c, child) => AppScope(state: state, child: child!), home: MeetingScreen(meetingId: id)));
     await tester.pumpAndSettle();
     for (final tab in ['Transcripción', 'Hablantes', 'Minuta', 'Visualizaciones', 'Exportar']) {
       await tester.tap(find.text(tab));

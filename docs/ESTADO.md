@@ -1,4 +1,9 @@
-# Estado del proyecto (versión 2.0.0, 19/12/2026)
+# Estado del proyecto (versión 2.0.1, 19/12/2026)
+
+## Corrección 2.0.1
+- Las pantallas que se abren encima de la principal (Modelos locales, Glosario, Almacenamiento, Copias de seguridad,
+  Acerca de, y abrir una reunión desde la lista) quedaban en gris en la app instalada: el estado compartido no llegaba
+  a esas pantallas. Corregido en `main.dart` y cubierto por una prueba que abre cada una.
 
 ## Novedades de la versión 2.0.0 (verificadas con pruebas en Linux)
 - **IA local que redacta la minuta (opcional)**: modelo de lenguaje GGUF (Qwen3) ejecutado con llama.cpp

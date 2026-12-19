@@ -282,7 +282,7 @@ void main() {
     testWidgets('navegación v2: Preguntar, Tareas y Notas y fotos', (tester) async {
       await tester.binding.setSurfaceSize(const Size(1280, 900));
       final state = AppState(s);
-      await tester.pumpWidget(MaterialApp(home: AppScope(state: state, child: const Shell())));
+      await tester.pumpWidget(MaterialApp(builder: (c, child) => AppScope(state: state, child: child!), home: const Shell()));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Preguntar').first);
       await tester.pumpAndSettle();
