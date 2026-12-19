@@ -1,0 +1,7 @@
+# Copie este archivo como android/key.properties (no lo suba al repositorio).
+# Genere la clave con:
+#   keytool -genkey -v -keystore ~/minutas-release.jks -keyalg RSA -keysize 4096 -validity 10000 -alias minutas
+storePassword=CAMBIAR
+keyPassword=CAMBIAR
+keyAlias=minutas
+storeFile=/ruta/absoluta/minutas-release.jks

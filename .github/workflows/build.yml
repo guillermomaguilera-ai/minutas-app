@@ -1,0 +1,73 @@
+# Compilación reproducible: pruebas + instalador de Windows + APK de Android.
+name: build
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: "3.50.3"
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: flutter --version
+      - run: flutter pub get
+      - name: Pruebas (núcleo, DOCX, transferencias, interfaz) en Windows
+        run: flutter test test/core_test.dart test/docx_test.dart test/transfer_test.dart test/minutes_engine_test.dart test/app_smoke_test.dart
+      - run: flutter build windows --release
+      - name: Bibliotecas de ejecución de Visual C++ junto al ejecutable
+        shell: pwsh
+        run: |
+          $dst = "build\windows\x64\runner\Release"
+          foreach ($d in "msvcp140.dll","vcruntime140.dll","vcruntime140_1.dll") { Copy-Item "C:\Windows\System32\$d" $dst }
+      - name: Instalador (Inno Setup)
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" /DAppVersion=1.0.0 installer\windows\minutas.iss
+      - name: Prueba de arranque del ejecutable
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath "build\windows\x64\runner\Release\minutas.exe" -PassThru
+          Start-Sleep -Seconds 20
+          if ($p.HasExited) { throw "La aplicación se cerró al iniciar (código $($p.ExitCode))" }
+          Stop-Process -Id $p.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Minutas-Windows
+          path: |
+            build/installer/*.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Minutas-Windows-portable
+          path: build/windows/x64/runner/Release/
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          channel: stable
+      - run: flutter pub get
+      - run: flutter build apk --release --target-platform android-arm64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Minutas-Android
+          path: build/app/outputs/flutter-apk/app-release.apk

@@ -1,0 +1,93 @@
+// Prueba de humo de la aplicación completa (sin micrófono ni modelos):
+// arranque de servicios con base cifrada, reunión de demostración, minuta,
+// exportación DOCX con las plantillas incluidas y navegación por la interfaz.
+
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:minutas/app/demo_data.dart';
+import 'package:minutas/app/services.dart';
+import 'package:minutas/core/crypto/vault.dart';
+import 'package:minutas/core/docx/docx_template.dart';
+import 'package:minutas/core/docx/minute_export.dart';
+import 'package:minutas/core/minutes/minute_document.dart';
+import 'package:minutas/ui/app_state.dart';
+import 'package:minutas/ui/screens/meeting_screen.dart';
+import 'package:minutas/ui/shell.dart';
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  late Directory tmp;
+  late AppServices s;
+
+  setUpAll(() async {
+    tmp = Directory.systemTemp.createTempSync('minutas_smoke');
+    s = await AppServices.init(keys: InMemoryKeyProvider(), baseDir: tmp);
+  });
+
+  tearDownAll(() {
+    s.system.dispose();
+    tmp.deleteSync(recursive: true);
+  });
+
+  test('servicios, demo, minuta y DOCX', () async {
+    expect(s.encryptionWarning, isNull, reason: 'la base debe quedar cifrada');
+    expect(s.repo.templates().where((t) => t.isBuiltIn).length, 2);
+    final id = createDemoMeeting(s);
+    final m = s.repo.meeting(id)!;
+    expect(m.isDemo, isTrue);
+    final minute = s.repo.latestMinute(id)!;
+    final doc = minute.document;
+    expect(doc.ofType(ItemType.decision), isNotEmpty);
+    expect(doc.ofType(ItemType.actionItem), isNotEmpty);
+    expect(doc.ofType(ItemType.disagreement), isNotEmpty);
+    // La tarea sin responsable explícito queda "Sin asignar"; la de primera persona, asignada al hablante.
+    final owners = doc.ofType(ItemType.actionItem).map((i) => i.ownerLabel).toList();
+    expect(owners, contains('Ingeniero de campo (demo)'));
+    for (final t in s.repo.templates()) {
+      final bytes = await s.store.read(s.repo.asset(t.assetId)!);
+      final r = DocxTemplateEngine().render(bytes, minuteToTemplateData(doc, versionNumber: minute.number, approved: false));
+      final insp = inspectTemplate(r.bytes);
+      expect(insp.fields, isEmpty, reason: 'no deben quedar marcadores sin reemplazar en ${t.name}');
+      File('${tmp.path}/${t.id}.docx').writeAsBytesSync(r.bytes);
+    }
+  });
+
+  testWidgets('navegación principal y pestañas de una reunión', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 900));
+    final state = AppState(s);
+    await tester.pumpWidget(MaterialApp(home: AppScope(state: state, child: const Shell())));
+    await tester.pumpAndSettle();
+    expect(find.text('Reuniones'), findsWidgets);
+    expect(find.textContaining('demostración'), findsWidgets);
+    for (final label in ['Personas', 'Plantillas', 'Configuración']) {
+      await tester.tap(find.text(label).first);
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Modelos locales'), findsOneWidget);
+    final id = s.repo.meetings().firstWhere((m) => m.isDemo).id;
+    await tester.pumpWidget(MaterialApp(home: AppScope(state: state, child: MeetingScreen(meetingId: id))));
+    await tester.pumpAndSettle();
+    for (final tab in ['Transcripción', 'Hablantes', 'Minuta', 'Visualizaciones', 'Exportar']) {
+      await tester.tap(find.text(tab));
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('Exportar a Word (.docx)'), findsOneWidget);
+    await tester.tap(find.text('Visualizaciones'));
+    await tester.pumpAndSettle();
+    for (final v in ['Mapa conceptual', 'Línea de tiempo', 'Tablero de tareas', 'Diagrama de decisiones', 'Participación']) {
+      await tester.ensureVisible(find.text(v));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(v));
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('Alternativa en texto'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('de habla'), findsWidgets);
+    await tester.ensureVisible(find.text('Diagrama de decisiones'));
+    await tester.tap(find.text('Diagrama de decisiones'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Tema:'), findsWidgets);
+  });
+}

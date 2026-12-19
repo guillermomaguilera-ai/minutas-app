@@ -1,0 +1,23 @@
+# Modelos locales
+
+Se instalan desde **Configuración > Modelos locales** (descarga o importación manual de
+archivo/carpeta). Cada archivo se verifica con SHA-256 contra el catálogo
+(`lib/engines/model_catalog.dart`). Tras instalarlos, la app funciona sin conexión.
+
+| Modelo | Uso | Descarga | RAM mín. | Licencia |
+|---|---|---|---|---|
+| pyannote segmentation 3.0 | Detección de voz y turnos de hablantes | 7 MB | 300 MB | MIT |
+| WeSpeaker ResNet34 (VoxCeleb) | Representación de voz (agrupar e identificar) | 27 MB | 300 MB | Apache-2.0 (datos VoxCeleb CC BY 4.0) |
+| Whisper tiny int8 | Transcripción, perfil "liviano" | 116 MB | 700 MB | MIT |
+| Whisper base int8 | Transcripción, perfil "equilibrado" (predeterminado en Android) | 208 MB | 1 GB | MIT |
+| Whisper small int8 | Transcripción, perfil "alta" (predeterminado en Windows) | 639 MB | 1,6 GB | MIT |
+
+Origen: versiones publicadas por el proyecto sherpa-onnx en
+`https://github.com/k2-fsa/sherpa-onnx/releases` (conversiones ONNX de los modelos originales).
+
+Requisitos mínimos sugeridos: 4 GB de RAM (perfil equilibrado), 8 GB para el perfil alta;
+2 GB libres de almacenamiento más ≈ 1,9 MB por minuto de audio.
+
+Motor de inferencia: ONNX Runtime incluido en sherpa-onnx 2.0.4 (Apache-2.0).
+En Android, si el equipo está caliente o con batería baja (< 20 % sin cargar) el
+procesamiento usa un solo hilo.
