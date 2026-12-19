@@ -1,6 +1,8 @@
 // Base de datos local transaccional (SQLite / SQLite3MultipleCiphers) con
 // migraciones versionadas mediante PRAGMA user_version.
 
+import 'dart:io';
+
 import 'package:sqlite3/sqlite3.dart';
 
 typedef Migration = void Function(Database db);
@@ -215,6 +217,13 @@ CREATE TABLE photos (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX idx_photos_meeting ON photos(meeting_id, at_ms);
+''');
+    db.execute(searchIndexDdl);
+  },
+];
+
+/// Índice de texto completo (derivado: se puede reconstruir en cualquier momento).
+const searchIndexDdl = '''
 CREATE VIRTUAL TABLE search_index USING fts5(
   body,
   meeting_id UNINDEXED,
@@ -223,11 +232,18 @@ CREATE VIRTUAL TABLE search_index USING fts5(
   at_ms UNINDEXED,
   tokenize = 'unicode61 remove_diacritics 2'
 );
-''');
-  },
-];
+''';
 
 int get schemaVersion => migrations.length;
+
+class DatabaseDamaged implements Exception {
+  DatabaseDamaged(this.backupPath, this.detail);
+  final String backupPath;
+  final String detail;
+  @override
+  String toString() => 'La base de datos está dañada y no se pudo reparar automáticamente. No se borró nada: '
+      'hay una copia en $backupPath. Detalle técnico: $detail';
+}
 
 class AppDatabase {
   AppDatabase._(this.db);
@@ -242,6 +258,85 @@ class AppDatabase {
 
   static AppDatabase inMemory() => _init(sqlite3.openInMemory(), null);
 
+  /// Abre la base comprobando su integridad. Si está dañada, guarda una copia de la base
+  /// y de sus archivos -wal/-shm en [backupDir] (nunca borra nada sin copiarlo antes) y
+  /// prueba, en orden: (1) abrirla sin el registro WAL pendiente (se pierden sólo cambios
+  /// de los últimos segundos que no se habían consolidado); (2) reconstruir el índice de
+  /// búsqueda, que es derivado y se regenera solo. Devuelve la base y, si hubo reparación,
+  /// un aviso para el usuario. Si nada funciona, lanza [DatabaseDamaged] con la ubicación
+  /// de la copia.
+  static (AppDatabase, String?) openChecked(String path, {String? encryptionKey, required Directory Function() backupDir}) {
+    final sep = Platform.pathSeparator;
+    String name(String suf) => '${File(path).uri.pathSegments.last}$suf';
+    // Si quedó un registro WAL pendiente (cierre sin consolidar), se toma una instantánea ANTES de abrir:
+    // al cerrar una conexión fallida SQLite consolida el WAL en la base, y si ese WAL es ajeno la daña.
+    final wal = File('$path-wal');
+    final snapDir = Directory('${File(path).parent.path}${sep}respaldos${sep}antes-de-abrir');
+    final hasSnap = wal.existsSync() && wal.lengthSync() > 0 && File(path).existsSync();
+    if (hasSnap) {
+      if (snapDir.existsSync()) snapDir.deleteSync(recursive: true);
+      snapDir.createSync(recursive: true);
+      for (final suf in ['', '-wal', '-shm']) {
+        final f = File('$path$suf');
+        if (f.existsSync()) f.copySync('${snapDir.path}$sep${name(suf)}');
+      }
+    }
+    AppDatabase? db;
+    Object? firstError;
+    try {
+      db = open(path, encryptionKey: encryptionKey);
+      final problem = db.quickCheck();
+      if (problem == null) return (db, null);
+      firstError = problem;
+    } on SqliteException catch (e) {
+      firstError = e;
+    }
+    db?.close();
+    // Copia de seguridad del estado anterior (la instantánea previa si existe; si no, los archivos actuales).
+    final bdir = backupDir()..createSync(recursive: true);
+    for (final suf in ['', '-wal', '-shm']) {
+      final src = hasSnap ? File('${snapDir.path}$sep${name(suf)}') : File('$path$suf');
+      if (src.existsSync()) src.copySync('${bdir.path}$sep${name(suf)}');
+    }
+    // (1) Base tal como estaba antes de abrir, sin el WAL pendiente.
+    if (hasSnap) File('${snapDir.path}$sep${name('')}').copySync(path);
+    for (final suf in ['-wal', '-shm']) {
+      final f = File('$path$suf');
+      if (f.existsSync()) f.deleteSync();
+    }
+    try {
+      db = open(path, encryptionKey: encryptionKey);
+      final problem = db.quickCheck();
+      if (problem == null) {
+        return (db, 'La base de datos tenía cambios recientes dañados (probablemente por abrir la app dos veces a la vez o un cierre brusco). '
+            'Se recuperó descartando sólo los últimos segundos sin consolidar. Copia de seguridad del estado anterior: ${bdir.path}');
+      }
+      // (2) El índice de búsqueda es derivado: se reconstruye.
+      if (problem.contains('search_index')) {
+        db.db.execute('DROP TABLE IF EXISTS search_index');
+        db.db.execute(searchIndexDdl);
+        db.db.execute("DELETE FROM settings WHERE key = 'search.index_version'");
+        if (db.quickCheck() == null) {
+          return (db, 'El índice de búsqueda estaba dañado y se reconstruyó. Sus reuniones no se modificaron. Copia de seguridad: ${bdir.path}');
+        }
+      }
+      db.close();
+      throw DatabaseDamaged(bdir.path, '$firstError / $problem');
+    } on SqliteException catch (e) {
+      db?.close();
+      throw DatabaseDamaged(bdir.path, '$firstError / $e');
+    }
+  }
+
+  /// null si la comprobación rápida de integridad da "ok"; si no, el detalle.
+  String? quickCheck() {
+    final rows = db.select('PRAGMA quick_check').map((r) => r.columnAt(0).toString()).toList();
+    // Lectura real de tablas clave (detecta páginas dañadas que quick_check en WAL no siempre ve).
+    db.select('SELECT count(*) FROM settings');
+    db.select('SELECT count(*) FROM meetings');
+    return rows.length == 1 && rows.first == 'ok' ? null : rows.take(5).join('; ');
+  }
+
   static AppDatabase _init(Database db, String? key) {
     if (key != null) {
       final cipher = db.select('PRAGMA cipher').firstOrNull;
@@ -252,12 +347,17 @@ class AppDatabase {
       final escaped = key.replaceAll("'", "''");
       db.execute("PRAGMA key = '$escaped'");
     }
-    db.execute('PRAGMA foreign_keys = ON');
-    db.execute('PRAGMA journal_mode = WAL');
-    db.execute('PRAGMA synchronous = NORMAL');
-    final adb = AppDatabase._(db);
-    adb.migrate();
-    return adb;
+    try {
+      db.execute('PRAGMA foreign_keys = ON');
+      db.execute('PRAGMA journal_mode = WAL');
+      db.execute('PRAGMA synchronous = NORMAL');
+      final adb = AppDatabase._(db);
+      adb.migrate();
+      return adb;
+    } catch (_) {
+      db.dispose(); // no dejar conexiones abiertas: impedirían reparar el archivo
+      rethrow;
+    }
   }
 
   bool get isEncryptionAvailable => db.select('PRAGMA cipher').isNotEmpty;

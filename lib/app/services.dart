@@ -29,7 +29,7 @@ import 'processing.dart';
 
 class RecoveryNotice {
   RecoveryNotice(this.meetingId, this.title, this.message);
-  final String meetingId;
+  final String? meetingId;
   final String title;
   final String message;
 }
@@ -53,6 +53,9 @@ class AppServices {
   final recoveryNotices = <RecoveryNotice>[];
   final interruptedJobs = <ProcessingJob>[];
   String? encryptionWarning;
+  // Se mantiene abierto mientras viva el proceso (bloqueo de instancia única).
+  // ignore: unused_field
+  RandomAccessFile? _lock;
 
   static Future<AppServices> init({KeyProvider? keys, Directory? baseDir}) async {
     final s = AppServices._();
@@ -65,8 +68,17 @@ class AppServices {
     s.vault = Vault(keys ?? SecureStorageKeyProvider());
     final dbPath = p.join(s.dataDir.path, 'minutas.db');
     final key = await s.vault.databaseKey();
+    // Una sola instancia por carpeta de datos: dos procesos sobre la misma base pueden dañarla.
     try {
-      s.db = AppDatabase.open(dbPath, encryptionKey: key);
+      s._lock = File(p.join(s.dataDir.path, 'minutas.lock')).openSync(mode: FileMode.write)..lockSync(FileLock.exclusive);
+    } on FileSystemException {
+      throw StateError('Minutas ya está abierta en otra ventana. Cierre esa ventana (o espere unos segundos) y vuelva a intentar.');
+    }
+    try {
+      final (db, notice) = AppDatabase.openChecked(dbPath,
+          encryptionKey: key, backupDir: () => Directory(p.join(s.dataDir.path, 'respaldos', 'base-${DateTime.now().toIso8601String().replaceAll(':', '-').split('.').first}')));
+      s.db = db;
+      if (notice != null) s.recoveryNotices.add(RecoveryNotice(null, 'Base de datos reparada', notice));
     } on StateError catch (e) {
       // La biblioteca nativa sin cifrado: se informa claramente y se usa sin cifrar.
       s.encryptionWarning = 'La base de datos no pudo cifrarse: $e';

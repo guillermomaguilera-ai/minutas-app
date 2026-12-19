@@ -100,10 +100,11 @@ class _Banners extends StatelessWidget {
       items.add(_banner(context, Icons.lock_open, s.encryptionWarning!, null, null, error: true));
     }
     for (final n in [...s.recoveryNotices]) {
-      items.add(_banner(context, Icons.restore, 'Se recuperó la grabación de "${n.title}". ${n.message}', 'Abrir', () {
+      final mid = n.meetingId;
+      items.add(_banner(context, Icons.restore, mid == null ? '${n.title}. ${n.message}' : 'Se recuperó la grabación de "${n.title}". ${n.message}', mid == null ? null : 'Abrir', mid == null ? null : () {
         s.recoveryNotices.remove(n);
         app.changed();
-        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MeetingScreen(meetingId: n.meetingId)));
+        Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MeetingScreen(meetingId: mid)));
       }, onClose: () {
         s.recoveryNotices.remove(n);
         app.changed();

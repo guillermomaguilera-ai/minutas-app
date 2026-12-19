@@ -4,6 +4,12 @@
 - Las pantallas que se abren encima de la principal (Modelos locales, Glosario, Almacenamiento, Copias de seguridad,
   Acerca de, y abrir una reunión desde la lista) quedaban en gris en la app instalada: el estado compartido no llegaba
   a esas pantallas. Corregido en `main.dart` y cubierto por una prueba que abre cada una.
+- "database disk image is malformed" al abrir: dos procesos escribieron la misma base por caminos distintos
+  (una copia abierta desde otra app con carpetas virtualizadas de Windows) y el registro WAL quedó ajeno a la base.
+  Ahora: (a) una sola instancia por carpeta de datos (archivo de bloqueo); (b) al abrir, si hay un WAL pendiente se
+  toma una instantánea; si la base no pasa la verificación, se guarda una copia en `respaldos/` y se recupera sin el WAL
+  ajeno (se pierden sólo segundos sin consolidar) o reconstruyendo el índice de búsqueda; nunca se borra sin copiar.
+  Probado con una simulación del daño (`test/db_recovery_test.dart`).
 
 ## Novedades de la versión 2.0.0 (verificadas con pruebas en Linux)
 - **IA local que redacta la minuta (opcional)**: modelo de lenguaje GGUF (Qwen3) ejecutado con llama.cpp
