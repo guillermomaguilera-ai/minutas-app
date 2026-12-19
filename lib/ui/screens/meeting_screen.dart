@@ -13,14 +13,22 @@ import '../widgets/meeting_audio.dart';
 import 'export_tab.dart';
 import 'meetings_screen.dart';
 import 'minute_tab.dart';
+import 'notes_photos_tab.dart';
+import 'tasks_screen.dart';
 import 'recording_screen.dart';
 import 'speakers_tab.dart';
 import 'transcript_tab.dart';
 import 'visual_tab.dart';
 
 class MeetingScreen extends StatefulWidget {
-  const MeetingScreen({super.key, required this.meetingId});
+  const MeetingScreen({super.key, required this.meetingId, this.initialTab = 0, this.playAtMs});
   final String meetingId;
+
+  /// Pestaña inicial (0 Resumen, 1 Transcripción, ...).
+  final int initialTab;
+
+  /// Si se indica, reproduce el audio desde ese momento al abrir (citas de búsqueda).
+  final int? playAtMs;
   @override
   State<MeetingScreen> createState() => _MeetingScreenState();
 }
@@ -31,7 +39,13 @@ class _MeetingScreenState extends State<MeetingScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _audio ??= MeetingAudio(AppScope.read(context).s, widget.meetingId);
+    if (_audio == null) {
+      _audio = MeetingAudio(AppScope.read(context).s, widget.meetingId);
+      final at = widget.playAtMs;
+      if (at != null && _audio!.hasAudio) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _audio?.playFrom((at - 1500).clamp(0, 1 << 31), untilMs: at + 20000));
+      }
+    }
   }
 
   @override
@@ -47,7 +61,8 @@ class _MeetingScreenState extends State<MeetingScreen> {
     if (m == null) return Scaffold(appBar: AppBar(), body: const EmptyState(icon: Icons.delete_outline, text: 'La reunión ya no existe.'));
     final audio = _audio!;
     return DefaultTabController(
-      length: 6,
+      length: 7,
+      initialIndex: widget.initialTab,
       child: Scaffold(
         appBar: AppBar(
           title: Row(children: [Flexible(child: Text(m.title, overflow: TextOverflow.ellipsis)), if (m.isDemo) ...[const SizedBox(width: 8), const DemoBadge()]]),
@@ -72,6 +87,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
             Tab(text: 'Resumen'),
             Tab(text: 'Transcripción'),
             Tab(text: 'Hablantes'),
+            Tab(text: 'Notas y fotos'),
             Tab(text: 'Minuta'),
             Tab(text: 'Visualizaciones'),
             Tab(text: 'Exportar'),
@@ -83,6 +99,7 @@ class _MeetingScreenState extends State<MeetingScreen> {
               _Overview(meeting: m, audio: audio),
               TranscriptTab(meetingId: m.id, audio: audio),
               SpeakersTab(meetingId: m.id, audio: audio),
+              NotesPhotosTab(meetingId: m.id, audio: audio),
               MinuteTab(meetingId: m.id, audio: audio),
               VisualTab(meetingId: m.id, audio: audio),
               ExportTab(meetingId: m.id),
@@ -217,6 +234,8 @@ class _Overview extends StatelessWidget {
       if (m.agenda.isNotEmpty) ...[const SectionTitle('Orden del día'), for (final l in m.agenda.split('\n').where((l) => l.trim().isNotEmpty)) Text('• ${l.trim()}')],
       const SectionTitle('Participantes previstos'),
       Text(participants.isEmpty ? 'No se indicaron participantes.' : participants.map((p) => p.displayName).join(', ')),
+      const SizedBox(height: 8),
+      PendingFromPreviousCard(meetingId: m.id),
       if (m.manualContext.isNotEmpty) ...[const SectionTitle('Contexto manual (no forma parte de lo dicho)'), Text(m.manualContext, style: const TextStyle(fontStyle: FontStyle.italic))],
       SectionTitle('Procesamiento', trailing: audio.hasAudio ? FilledButton.tonalIcon(onPressed: () => startProcessing(context, app, m.id), icon: const Icon(Icons.auto_awesome), label: const Text('Procesar')) : null),
       if (!audio.hasAudio && !m.isDemo) const InfoNote('Grabe la reunión (botón de micrófono) o importe un archivo WAV desde el menú para poder procesarla.'),

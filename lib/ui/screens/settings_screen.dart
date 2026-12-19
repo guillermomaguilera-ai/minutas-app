@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
@@ -15,6 +16,7 @@ import '../../engines/model_manager.dart';
 import '../app_state.dart';
 import '../widgets/common.dart';
 import 'meeting_screen.dart';
+import 'templates_screen.dart';
 
 class SettingsScreen extends StatelessWidget {
   const SettingsScreen({super.key});
@@ -23,7 +25,8 @@ class SettingsScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('Configuración')),
       body: ListView(children: [
-        _nav(context, Icons.memory, 'Modelos locales', 'Descargar, importar y verificar los modelos de IA', const ModelsScreen()),
+        _nav(context, Icons.memory, 'Modelos locales', 'Transcripción, voces y modelo de lenguaje para redactar minutas', const ModelsScreen()),
+        _nav(context, Icons.description_outlined, 'Plantillas Word', 'Plantillas DOCX para exportar las minutas', const TemplatesScreen()),
         _nav(context, Icons.storage, 'Almacenamiento y retención', 'Espacio, memoria y eliminación automática de audio', const StorageScreen()),
         _nav(context, Icons.menu_book, 'Glosario', 'Términos, nombres y siglas para corregir la transcripción', const GlossaryScreen()),
         _nav(context, Icons.backup, 'Copias de seguridad y transferencia', 'Paquetes cifrados para respaldar o trasladar reuniones', const BackupScreen()),
@@ -100,6 +103,25 @@ class _ModelsScreenState extends State<ModelsScreen> {
             },
             title: Text('${e.key[0].toUpperCase()}${e.key.substring(1)} · ${catalogById(e.value.last)!.name}'),
             subtitle: Text('${catalogById(e.value.last)!.qualityNote} · requiere ≈ ${e.value.map((id) => catalogById(id)!.minRamMb).reduce((a, b) => a + b)} MB de memoria'),
+          ),
+        const SectionTitle('Modelo de lenguaje para redactar minutas (opcional)'),
+        const InfoNote('Con un modelo de lenguaje local, la minuta se redacta en prosa (resumen, decisiones, tareas), sus notas se amplían con lo dicho y puede hacer preguntas sobre sus reuniones. '
+            'Todo se ejecuta en este dispositivo. Cada elemento se verifica contra la transcripción: sin cita no entra, y una decisión sin expresión explícita queda marcada para revisión. '
+            'Sin modelo, la app usa el motor por reglas.'),
+        for (final m in [null, ...languageModels])
+          RadioListTile<String>(
+            value: m?.id ?? 'none',
+            groupValue: app.s.llm.selected?.id ?? 'none',
+            onChanged: (v) {
+              app.s.repo.setSetting('llm.model', v!);
+              unawaited(app.s.llm.release());
+              app.changed();
+            },
+            title: Text(m == null ? 'No usar modelo de lenguaje (sólo reglas)' : m.name),
+            subtitle: Text(m == null
+                ? 'Más rápido y liviano; la minuta usa frases literales de la transcripción.'
+                : '${m.qualityNote} · descarga ${fmtBytes(m.downloadBytes)} · requiere ≈ ${m.minRamMb} MB de memoria libre${m.recommendedFor.contains(Platform.isAndroid ? 'android' : 'windows') ? ' · recomendado para este equipo' : ''}'
+                    '${_states[m.id]?.status == ModelStatus.installed ? ' · instalado' : ' · no instalado'}'),
           ),
         const SectionTitle('Catálogo'),
         for (final m in modelCatalog) _card(app, m),
@@ -185,7 +207,7 @@ class _ModelsScreenState extends State<ModelsScreen> {
   }
 
   Future<void> _importFile(AppState app, ModelDescriptor m) async {
-    final files = await FilePicker.pickFiles(dialogTitle: 'Archivo del modelo (.onnx o .tar.bz2)');
+    final files = await FilePicker.pickFiles(dialogTitle: 'Archivo del modelo (.onnx, .gguf o .tar.bz2)');
     if (files.isEmpty || !mounted) return;
     final f = files.single;
     await runWithProgress(context, 'Verificando e instalando…', () async {

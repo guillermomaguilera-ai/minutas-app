@@ -199,6 +199,32 @@ CREATE TABLE installed_models (
 );
 ''');
   },
+  // v2: fotos ancladas al minuto, índice de búsqueda de texto completo (FTS5) y
+  // eliminación de marcadores al editar notas propias.
+  (db) {
+    db.execute('''
+CREATE TABLE photos (
+  id TEXT PRIMARY KEY,
+  meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+  asset_id TEXT NOT NULL REFERENCES audio_assets(id) ON DELETE CASCADE,
+  at_ms INTEGER,
+  caption TEXT NOT NULL DEFAULT '',
+  width INTEGER NOT NULL DEFAULT 0,
+  height INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'file',
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX idx_photos_meeting ON photos(meeting_id, at_ms);
+CREATE VIRTUAL TABLE search_index USING fts5(
+  body,
+  meeting_id UNINDEXED,
+  ref_kind UNINDEXED,
+  ref_id UNINDEXED,
+  at_ms UNINDEXED,
+  tokenize = 'unicode61 remove_diacritics 2'
+);
+''');
+  },
 ];
 
 int get schemaVersion => migrations.length;

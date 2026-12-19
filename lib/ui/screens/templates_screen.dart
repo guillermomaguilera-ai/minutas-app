@@ -136,6 +136,7 @@ class _MappingWizardState extends State<MappingWizard> {
       for (final e in knownFields.entries) '{{${e.key}}}': e.value,
       for (final b in knownBlocks.keys) blockSnippet(b): 'Lista repetible: $b',
       '{{%diagrama_decisiones}}': 'Imagen: diagrama de decisiones',
+      '{{%fotos}}': 'Imágenes: fotos de pizarra o presentación (con epígrafe)',
     };
     return Scaffold(
       appBar: AppBar(title: Text('Mapeo: ${widget.name}'), actions: [

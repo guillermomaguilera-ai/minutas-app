@@ -6,7 +6,8 @@
 //   {{#bloque}} ... {{/bloque}} párrafos repetidos por cada elemento del bloque
 //   fila de tabla con {{#bloque}} en una celda y {{/bloque}} en la misma fila:
 //                              la fila se repite por cada elemento
-//   {{%imagen}}                párrafo reemplazado por una imagen (diagramas)
+//   {{%imagen}}                párrafo reemplazado por una imagen (diagramas) o por
+//                              una lista de imágenes con epígrafe ({{%fotos}})
 //   Control de contenido con etiqueta "minuta:campo": se rellena su contenido.
 //
 // Dentro de un bloque, {{campo}} se busca primero en el elemento y luego en los
@@ -55,23 +56,34 @@ const knownBlocks = {
   'riesgos': ['texto', 'tipo', 'minuto'],
   'propuestas': ['texto', 'participante', 'minuto'],
   'desacuerdos': ['texto', 'participante', 'minuto'],
+  'notas': ['texto', 'ampliacion', 'minuto'],
 };
 
 class TemplateData {
-  TemplateData({this.fields = const {}, this.blocks = const {}, this.images = const {}});
+  TemplateData({this.fields = const {}, this.blocks = const {}, this.images = const {}, this.imageLists = const {}});
   final Map<String, String> fields;
   final Map<String, List<Map<String, String>>> blocks;
 
-  /// Imágenes PNG por nombre (p. ej. 'diagrama_decisiones').
+  /// Imágenes por nombre (p. ej. 'diagrama_decisiones').
   final Map<String, ImageData> images;
+
+  /// Listas de imágenes con epígrafe (p. ej. 'fotos'): el párrafo {{%fotos}} se
+  /// reemplaza por una imagen y su epígrafe por cada elemento.
+  final Map<String, List<ImageData>> imageLists;
 }
 
 class ImageData {
-  ImageData(this.png, this.widthPx, this.heightPx, {this.maxWidthCm = 16});
+  ImageData(this.png, this.widthPx, this.heightPx, {this.maxWidthCm = 16, this.extension = 'png', this.caption = ''});
+
+  /// Bytes de la imagen (PNG o JPEG según [extension]).
   final Uint8List png;
   final int widthPx;
   final int heightPx;
   final double maxWidthCm;
+
+  /// 'png' | 'jpeg'
+  final String extension;
+  final String caption;
 }
 
 class TemplateInspection {
@@ -241,6 +253,31 @@ class DocxTemplateEngine {
       for (final p in body.wDescX('p').toList()) {
         final m = RegExp(r'\{\{\s*%\s*([a-zA-Z0-9_]+)\s*\}\}').firstMatch(_paragraphText(p));
         if (m == null) continue;
+        final list = data.imageLists[m.group(1)!];
+        if (list != null) {
+          if (list.isEmpty) {
+            _setParagraphText(p, 'Sin imágenes registradas.');
+            continue;
+          }
+          var at = p.parent!.children.indexOf(p);
+          for (final im in list) {
+            imgCounter++;
+            final rid = 'rIdMinutaImg$imgCounter';
+            final media = 'media/minuta_img$imgCounter.${im.extension == 'jpeg' ? 'jpeg' : 'png'}';
+            newMedia['word/$media'] = im.png;
+            relsToAdd.putIfAbsent(part, () => []).add((rid, media));
+            final pic = p.copy();
+            _replaceWithImage(pic, rid, im, imgCounter);
+            p.parent!.children.insert(at++, pic);
+            if (im.caption.isNotEmpty) {
+              final cap = p.copy();
+              _setParagraphText(cap, im.caption);
+              p.parent!.children.insert(at++, cap);
+            }
+          }
+          p.parent!.children.remove(p);
+          continue;
+        }
         final img = data.images[m.group(1)!];
         if (img == null) {
           _setParagraphText(p, '');
@@ -249,7 +286,7 @@ class DocxTemplateEngine {
         }
         imgCounter++;
         final rid = 'rIdMinutaImg$imgCounter';
-        final media = 'media/minuta_img$imgCounter.png';
+        final media = 'media/minuta_img$imgCounter.${img.extension == 'jpeg' ? 'jpeg' : 'png'}';
         newMedia['word/$media'] = img.png;
         relsToAdd.putIfAbsent(part, () => []).add((rid, media));
         _replaceWithImage(p, rid, img, imgCounter);
@@ -326,8 +363,10 @@ class DocxTemplateEngine {
   }
 
   String _ensurePngContentType(String xml) {
-    if (xml.contains('Extension="png"')) return xml;
-    return xml.replaceFirst('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>');
+    var out = xml;
+    if (!out.contains('Extension="png"')) out = out.replaceFirst('</Types>', '<Default Extension="png" ContentType="image/png"/></Types>');
+    if (!out.contains('Extension="jpeg"')) out = out.replaceFirst('</Types>', '<Default Extension="jpeg" ContentType="image/jpeg"/></Types>');
+    return out;
   }
 
   String _addRels(String xml, List<(String, String)> rels) {
@@ -476,6 +515,8 @@ class DocxTemplateEngine {
     }
   }
 
+  String _xmlAttr(String s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+
   void _replaceWithImage(XmlElement p, String rid, ImageData img, int n) {
     final maxEmu = (img.maxWidthCm * 360000).round();
     var cx = img.widthPx * 9525; // 96 ppp
@@ -489,8 +530,8 @@ class DocxTemplateEngine {
     }
     final drawing = XmlDocument.parse('''
 <w:r xmlns:w="$wNs" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="$cx" cy="$cy"/><wp:docPr id="${9000 + n}" name="Diagrama $n" descr="Diagrama generado por la minuta"/>
-<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${9000 + n}" name="diagrama$n.png"/><pic:cNvPicPr/></pic:nvPicPr>
+<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="$cx" cy="$cy"/><wp:docPr id="${9000 + n}" name="Imagen $n" descr="${_xmlAttr(img.caption.isEmpty ? 'Imagen de la minuta' : img.caption)}"/>
+<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${9000 + n}" name="imagen$n.${img.extension}"/><pic:cNvPicPr/></pic:nvPicPr>
 <pic:blipFill><a:blip r:embed="$rid"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="$cx" cy="$cy"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>''').rootElement.copy();
     p.children.add(drawing);
   }

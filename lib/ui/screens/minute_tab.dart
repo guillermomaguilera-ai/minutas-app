@@ -6,9 +6,11 @@ import '../../core/db/repository.dart';
 import '../../core/minutes/minute_document.dart';
 import '../../core/minutes/minute_editing.dart';
 import '../../core/minutes/minutes_engine.dart';
+import '../../core/model/entities.dart';
 import '../app_state.dart';
 import '../widgets/common.dart';
 import '../widgets/meeting_audio.dart';
+import '../widgets/photo_view.dart';
 
 const structureLabels = {
   MinuteStructure.byTopic: 'Por temas',
@@ -91,6 +93,7 @@ class MinuteTab extends StatelessWidget {
             const SizedBox(height: 8),
             Wrap(spacing: 8, runSpacing: 6, children: [
               FilledButton.tonalIcon(onPressed: () => _configureAndGenerate(context, app, cur), icon: const Icon(Icons.tune), label: const Text('Configurar y regenerar')),
+              _LlmButton(meetingId: meetingId, config: doc.config),
               OutlinedButton.icon(onPressed: () => _versions(context, app), icon: const Icon(Icons.history), label: const Text('Versiones')),
               OutlinedButton.icon(onPressed: () => _addItem(context, app, cur), icon: const Icon(Icons.add), label: const Text('Agregar elemento')),
               OutlinedButton.icon(onPressed: () => refreshMinuteFromSources(context, app, meetingId), icon: const Icon(Icons.sync), label: const Text('Actualizar con correcciones')),
@@ -242,6 +245,38 @@ Future<void> regenerate(BuildContext context, AppState app, String meetingId, Mi
   }
   app.s.repo.saveMinuteVersion(meetingId, merged.document, reason: reason, parentId: cur.id);
   app.changed();
+}
+
+/// Redacta la minuta con la IA local en segundo plano (respeta secciones bloqueadas y editadas).
+class _LlmButton extends StatelessWidget {
+  const _LlmButton({required this.meetingId, required this.config});
+  final String meetingId;
+  final MinuteConfig config;
+  @override
+  Widget build(BuildContext context) {
+    final app = AppScope.of(context);
+    final running = app.s.jobs.list(meetingId: meetingId).any((j) => j.kind == 'generate_minutes' && (j.state == JobState.pending || j.state == JobState.running));
+    return FutureBuilder(
+      future: app.s.llm.installedSelected(),
+      builder: (context, snap) {
+        final installed = snap.data != null;
+        return Tooltip(
+          message: installed ? 'Redacta resumen, decisiones y tareas con el modelo de lenguaje de este dispositivo.' : 'Instale el modelo de lenguaje local en Configuración > Modelos.',
+          child: OutlinedButton.icon(
+            onPressed: !installed || running
+                ? null
+                : () {
+                    app.s.jobs.enqueue('generate_minutes', meetingId: meetingId, payload: {'config': config.toJson(), 'reason': 'Redactada con la IA local', 'engine': 'llm', 'merge': true});
+                    app.changed();
+                    showMessage(context, 'La IA local está redactando la minuta en segundo plano. Puede seguir usando la app; el avance se ve en la pestaña Resumen.');
+                  },
+            icon: running ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.auto_awesome),
+            label: Text(running ? 'Redactando…' : 'Redactar con IA local'),
+          ),
+        );
+      },
+    );
+  }
 }
 
 class _ConfigDialog extends StatefulWidget {
@@ -484,11 +519,14 @@ class _ItemTile extends StatelessWidget {
           Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               Text(i.text),
+              if (i.detail != null && i.detail!.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 2), child: Text(i.detail!, style: Theme.of(context).textTheme.bodySmall)),
+              if (i.type == ItemType.image && i.attachmentId != null) Padding(padding: const EdgeInsets.only(top: 4), child: PhotoThumb(photoId: i.attachmentId!, size: 140)),
               if (i.type == ItemType.actionItem)
                 Text('Responsable: ${i.ownerLabel} · Plazo: ${i.due == null ? noDate : '"${i.due!.originalExpression}"${i.due!.proposedIso != null ? ' → ${i.due!.proposedIso}${i.due!.confirmed ? ' (confirmada)' : ' (propuesta, sin confirmar)'}' : ''}'} · ${taskStatusLabels[i.taskStatus]}',
                     style: Theme.of(context).textTheme.bodySmall),
               if (who.isNotEmpty && i.type != ItemType.topic) Text(who, style: Theme.of(context).textTheme.bodySmall?.copyWith(color: cs.outline)),
               if (i.origin == 'manual') Text('Agregado o editado manualmente', style: TextStyle(fontSize: 11, color: cs.outline, fontStyle: FontStyle.italic)),
+              if (i.origin == 'llm' && i.type != ItemType.topic) Text('Redactado por la IA local a partir de lo citado (no es una cita textual)', style: TextStyle(fontSize: 11, color: cs.outline, fontStyle: FontStyle.italic)),
               if (i.needsReview) Text('Revisar: ${i.reviewReason ?? ''}', style: TextStyle(fontSize: 12, color: cs.error)),
             ]),
           ),

@@ -56,6 +56,8 @@ class MeetingContext {
     this.manualContext = '',
     this.glossary = const [],
     this.knownNames = const {},
+    this.notes = const [],
+    this.photos = const [],
   });
   final String title;
   final DateTime date;
@@ -70,6 +72,36 @@ class MeetingContext {
 
   /// nombre normalizado -> clave de hablante ("person:<id>"), para detectar "Carlos se encarga".
   final Map<String, String> knownNames;
+
+  /// Notas propias escritas durante (o después de) la reunión.
+  final List<ContextNote> notes;
+
+  /// Fotos de pizarra o presentación.
+  final List<ContextPhoto> photos;
+}
+
+class ContextNote {
+  const ContextNote({required this.id, required this.atMs, required this.text});
+  final String id;
+  final int atMs;
+  final String text;
+}
+
+class ContextPhoto {
+  const ContextPhoto({required this.id, this.atMs, this.caption = ''});
+  final String id;
+  final int? atMs;
+  final String caption;
+}
+
+/// Segmentos que caen en la ventana [atMs - before, atMs + after].
+List<ResolvedSegment> segmentsAround(List<ResolvedSegment> segs, int atMs, {int beforeMs = 45000, int afterMs = 45000}) =>
+    segs.where((s) => s.endMs >= atMs - beforeMs && s.startMs <= atMs + afterMs).toList();
+
+String fmtClock(int ms) {
+  final s = ms ~/ 1000;
+  final h = s ~/ 3600, m = (s % 3600) ~/ 60, sec = s % 60;
+  return h > 0 ? '$h:${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}' : '${m.toString().padLeft(2, '0')}:${sec.toString().padLeft(2, '0')}';
 }
 
 abstract class MinutesGenerator {
@@ -208,6 +240,37 @@ class RuleBasedMinutesGenerator implements MinutesGenerator {
           }
         }
       }
+    }
+
+    // Notas propias: el texto del usuario, literal, con lo dicho alrededor de ese momento como evidencia.
+    for (final n in ctx.notes) {
+      final around = segmentsAround(ctx.segments, n.atMs, beforeMs: 30000, afterMs: 30000);
+      items.add(MinuteItem(
+        id: _uuid.v4(),
+        type: ItemType.note,
+        text: n.text.trim(),
+        origin: 'user_note',
+        atMs: n.atMs,
+        topicId: around.isEmpty ? null : topicOf(around.first),
+        speakerKeys: around.map((x) => x.speakerKey).toSet().toList(),
+        evidence: [for (final x in around) EvidenceReference(segmentId: x.id, startMs: x.startMs, endMs: x.endMs, textHash: textHash(x.text))],
+        detail: around.isEmpty ? null : 'Dicho en ese momento: ${around.map((x) => '«${x.text.trim()}» (${x.speakerLabel})').join(' ')}',
+      ));
+    }
+    // Fotos: ancladas al minuto en que se tomaron.
+    for (final ph in ctx.photos) {
+      final at = ph.atMs;
+      final near = at == null ? <ResolvedSegment>[] : segmentsAround(ctx.segments, at, beforeMs: 5000, afterMs: 5000);
+      items.add(MinuteItem(
+        id: _uuid.v4(),
+        type: ItemType.image,
+        text: ph.caption.trim().isNotEmpty ? ph.caption.trim() : (at == null ? 'Imagen agregada a la reunión' : 'Imagen tomada en el minuto ${fmtClock(at)}'),
+        origin: 'photo',
+        attachmentId: ph.id,
+        atMs: at,
+        topicId: near.isEmpty ? null : topicOf(near.first),
+        evidence: [for (final x in near.take(1)) EvidenceReference(segmentId: x.id, startMs: x.startMs, endMs: x.endMs, textHash: textHash(x.text))],
+      ));
     }
 
     // Contexto manual: separado y marcado.
@@ -408,7 +471,7 @@ List<MinuteSection> buildSections(MinuteDocument doc) {
     case MinuteStructure.byTopic:
     case MinuteStructure.mixed:
       for (final t in topics) {
-        final inTopic = doc.items.where((i) => i.topicId == t.id && i.type != ItemType.topic);
+        final inTopic = doc.items.where((i) => i.topicId == t.id && i.type != ItemType.topic && i.type != ItemType.note && i.type != ItemType.image);
         final keep = c.structure == MinuteStructure.mixed
             ? inTopic
             : inTopic.where((i) => i.type != ItemType.contribution);
@@ -416,7 +479,7 @@ List<MinuteSection> buildSections(MinuteDocument doc) {
       }
     case MinuteStructure.byParticipant:
       for (final sp in doc.speakers) {
-        final mine = doc.items.where((i) => i.type != ItemType.topic && i.speakerKeys.contains(sp.key)).map((i) => i.id).toList();
+        final mine = doc.items.where((i) => i.type != ItemType.topic && i.type != ItemType.note && i.type != ItemType.image && i.speakerKeys.contains(sp.key)).map((i) => i.id).toList();
         s.add(MinuteSection(key: 'speaker:${sp.key}', title: 'Aportes de ${sp.label}', itemIds: mine));
       }
     case MinuteStructure.executiveSummary:
@@ -438,6 +501,12 @@ List<MinuteSection> buildSections(MinuteDocument doc) {
     s.add(MinuteSection(key: 'pending', title: 'Asuntos pendientes y preguntas abiertas', itemIds: [...ids(ItemType.pending), ...ids(ItemType.openQuestion)]));
   }
   s.add(MinuteSection(key: 'risks', title: 'Riesgos y dependencias', itemIds: [...ids(ItemType.risk), ...ids(ItemType.dependency)]));
+  if (doc.ofType(ItemType.note).isNotEmpty) {
+    s.add(MinuteSection(key: 'notes', title: 'Notas propias', itemIds: ids(ItemType.note)));
+  }
+  if (doc.ofType(ItemType.image).isNotEmpty) {
+    s.add(MinuteSection(key: 'images', title: 'Imágenes de la reunión', itemIds: ids(ItemType.image)));
+  }
   if (c.structure == MinuteStructure.formalRecord) {
     s.add(MinuteSection(key: 'closing', title: 'Cierre', body: 'Sin más asuntos que tratar, se da por finalizada la reunión. (Texto estándar del acta; revisar.)'));
   }

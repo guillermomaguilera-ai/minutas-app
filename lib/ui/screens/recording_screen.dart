@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
+
 import 'package:permission_handler/permission_handler.dart';
 
 import '../../app/processing.dart';
@@ -10,6 +11,8 @@ import '../../core/i18n/strings.dart';
 import '../../core/model/entities.dart';
 import '../app_state.dart';
 import '../widgets/common.dart';
+import 'notes_photos_tab.dart';
+import 'tasks_screen.dart';
 
 /// Pantalla de grabación: controles grandes, nivel de entrada, tiempo, espacio
 /// libre, marcadores. El aviso de consentimiento es obligatorio antes de empezar.
@@ -22,6 +25,13 @@ class RecordingScreen extends StatefulWidget {
 
 class _RecordingScreenState extends State<RecordingScreen> {
   bool _busy = false;
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -60,6 +70,7 @@ class _RecordingScreenState extends State<RecordingScreen> {
             ],
             onChanged: (id) => setState(() => rec.device = id == null ? null : rec.devices.firstWhere((d) => d.id == id)),
           ),
+        if (state == RecorderState.idle) ...[const SizedBox(height: 12), PendingFromPreviousCard(meetingId: widget.meetingId)],
         const SizedBox(height: 28),
         Center(
           child: Text(fmtDuration(state == RecorderState.idle ? 0 : rec.elapsedMs),
@@ -101,6 +112,28 @@ class _RecordingScreenState extends State<RecordingScreen> {
             _bigButton(Icons.stop, 'Detener', cs.error, _busy ? null : () => _stop(app)),
           ],
         ]),
+        if (app.recorder.meetingId == widget.meetingId) ...[
+          const SizedBox(height: 16),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+              child: Row(children: [
+                Expanded(
+                  child: TextField(
+                    controller: _note,
+                    minLines: 1,
+                    maxLines: 3,
+                    textInputAction: TextInputAction.send,
+                    onSubmitted: (_) => _saveNote(app),
+                    decoration: const InputDecoration(border: InputBorder.none, hintText: 'Escribir una nota (queda anclada a este minuto)…'),
+                  ),
+                ),
+                IconButton(tooltip: 'Guardar nota', icon: const Icon(Icons.send), onPressed: () => _saveNote(app)),
+                PhotoAddButton(meetingId: widget.meetingId, atMs: () => _baseOffsetMs(app) + app.recorder.elapsedMs, compact: true),
+              ]),
+            ),
+          ),
+        ],
         const SizedBox(height: 24),
         if (Platform.isAndroid)
           const InfoNote('En Android la grabación continúa con la pantalla bloqueada o en segundo plano mediante un servicio con notificación permanente. '
@@ -154,6 +187,20 @@ class _RecordingScreenState extends State<RecordingScreen> {
     if (label == null) return;
     app.recorder.addMarker(label.trim().isEmpty ? 'Marcador' : label.trim(), '');
     if (mounted) showMessage(context, 'Marcador agregado en ${fmtDuration(at)}');
+  }
+
+  int _baseOffsetMs(AppState app) => app.s.repo
+      .meetingAssets(widget.meetingId)
+      .where((a) => a.kind == 'meeting_segment' || a.kind == 'meeting_import')
+      .fold<int>(0, (a, x) => a + x.durationMs);
+
+  void _saveNote(AppState app) {
+    final t = _note.text.trim();
+    if (t.isEmpty) return;
+    final at = app.recorder.elapsedMs;
+    app.recorder.addMarker('Nota', t);
+    _note.clear();
+    showMessage(context, 'Nota guardada en ${fmtDuration(at)}');
   }
 
   Future<void> _stop(AppState app) async {

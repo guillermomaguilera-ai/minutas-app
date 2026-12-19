@@ -60,7 +60,7 @@ class ImportReport {
   final problems = <String>[];
 }
 
-const _meetingTables = ['speaker_clusters', 'transcript_versions', 'transcript_segments', 'corrections', 'markers', 'minute_versions', 'export_jobs'];
+const _meetingTables = ['speaker_clusters', 'transcript_versions', 'transcript_segments', 'corrections', 'markers', 'minute_versions', 'export_jobs', 'photos'];
 
 class DataPackager {
   DataPackager(this.repo, this.store);
@@ -291,6 +291,7 @@ class DataPackager {
         if (conflict == ConflictKind.different) row['title'] = '${m['title']} (copia importada)';
         repo.db.insert('meetings', row);
         for (final t in ['speaker_clusters', 'transcript_versions', 'transcript_segments', 'corrections', 'markers', 'minute_versions']) {
+          // (las fotos se insertan después de sus archivos)
           for (final r0 in (tables[t] ?? const []).where((r) => r['meeting_id'] == id)) {
             final r = {...r0, 'meeting_id': newId};
             if (r.containsKey('id')) r['id'] = mapId(r0['id'] as String);
@@ -299,6 +300,13 @@ class DataPackager {
               if (r0['parent_id'] != null) r['parent_id'] = mapId(r0['parent_id'] as String);
             }
             if (t == 'minute_versions' && r0['parent_id'] != null) r['parent_id'] = mapId(r0['parent_id'] as String);
+            if (t == 'minute_versions') {
+              var json = r['document_json'] as String;
+              for (final ph in (tables['photos'] ?? const []).where((x) => x['meeting_id'] == id)) {
+                json = json.replaceAll('"${ph['id']}"', '"${mapId(ph['id'] as String)}"');
+              }
+              r['document_json'] = json;
+            }
             repo.db.insert(t, r);
           }
         }
@@ -312,6 +320,11 @@ class DataPackager {
         final a = await store.putBytes(files[a0['id']]!, relativePath: rel, kind: a0['kind'] as String, meetingId: mapId(id), durationMs: a0['duration_ms'] as int, sampleRate: a0['sample_rate'] as int, segmentIndex: a0['segment_index'] as int?, offsetMs: a0['offset_ms'] as int);
         repo.addAsset(AudioAsset(id: newAssetId, kind: a.kind, relativePath: a.relativePath, sha256: a.sha256, sizeBytes: a.sizeBytes, meetingId: a.meetingId, durationMs: a.durationMs, sampleRate: a.sampleRate, encrypted: a.encrypted, segmentIndex: a.segmentIndex, offsetMs: a.offsetMs));
       }
+      // Fotos: después de sus archivos (clave foránea al archivo cifrado).
+      for (final ph in (tables['photos'] ?? const []).where((r) => r['meeting_id'] == id)) {
+        repo.db.insert('photos', {...ph, 'id': mapId(ph['id'] as String), 'meeting_id': mapId(id), 'asset_id': mapId(ph['asset_id'] as String)});
+      }
+      repo.reindexMeeting(mapId(id));
       if (conflict == ConflictKind.different) {
         report.importedAsCopy[m['title'] as String] = mapId(id);
       } else {

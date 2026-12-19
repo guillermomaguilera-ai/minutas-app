@@ -25,6 +25,13 @@ class MinuteVersionRow {
   final int createdAt;
 }
 
+extension _Also<T> on T {
+  T also(void Function(T) f) {
+    f(this);
+    return this;
+  }
+}
+
 class Repository {
   Repository(this.db, this.vault);
   final AppDatabase db;
@@ -69,7 +76,10 @@ class Repository {
   /// Elimina la reunión y devuelve los archivos que el llamador debe borrar del disco.
   List<AudioAsset> deleteMeeting(String id) {
     final assets = meetingAssets(id);
-    db.transaction(() => db.db.execute('DELETE FROM meetings WHERE id = ?', [id]));
+    db.transaction(() {
+      db.db.execute('DELETE FROM meetings WHERE id = ?', [id]);
+      removeFromIndex(id);
+    });
     return assets;
   }
 
@@ -201,7 +211,7 @@ class Repository {
         db.insert('transcript_segments', row);
       }
       return v;
-    });
+    }).also((_) => reindexMeeting(meetingId));
   }
 
   /// Segmentos vigentes de la última versión (la edición más reciente de cada uno).
@@ -247,6 +257,7 @@ class Repository {
       db.insert('transcript_segments', edited.toRow());
       _logCorrection(s.meetingId, 'edit_text', {'from': s.id, 'to': edited.id});
     });
+    reindexMeeting(s.meetingId);
     return edited;
   }
 
@@ -330,8 +341,85 @@ class Repository {
     }).toList();
   }
 
-  // ---------- Marcadores y glosario ----------
-  void addMarker(Marker m) => db.insert('markers', {'id': m.id, 'meeting_id': m.meetingId, 'at_ms': m.atMs, 'label': m.label, 'note': m.note, 'created_at': m.createdAt});
+  // ---------- Marcadores, notas propias y glosario ----------
+  void addMarker(Marker m) {
+    db.insert('markers', {'id': m.id, 'meeting_id': m.meetingId, 'at_ms': m.atMs, 'label': m.label, 'note': m.note, 'created_at': m.createdAt});
+    reindexMeeting(m.meetingId);
+  }
+
+  void updateMarkerNote(String markerId, String note) {
+    final r = db.query('SELECT meeting_id FROM markers WHERE id = ?', [markerId]).firstOrNull;
+    if (r == null) return;
+    db.update('markers', {'note': note}, 'id = ?', [markerId]);
+    reindexMeeting(r['meeting_id'] as String);
+  }
+
+  void deleteMarker(String markerId) {
+    final r = db.query('SELECT meeting_id FROM markers WHERE id = ?', [markerId]).firstOrNull;
+    if (r == null) return;
+    db.db.execute('DELETE FROM markers WHERE id = ?', [markerId]);
+    reindexMeeting(r['meeting_id'] as String);
+  }
+
+  // ---------- Fotos ----------
+  void addPhoto(MeetingPhoto p) => db.insert('photos', p.toRow());
+  List<MeetingPhoto> photos(String meetingId) =>
+      db.query('SELECT * FROM photos WHERE meeting_id = ? ORDER BY COALESCE(at_ms, 9223372036854775807), created_at', [meetingId]).map(MeetingPhoto.fromRow).toList();
+  MeetingPhoto? photo(String id) => db.query('SELECT * FROM photos WHERE id = ?', [id]).map(MeetingPhoto.fromRow).firstOrNull;
+  void updatePhoto(MeetingPhoto p) => db.update('photos', {'caption': p.caption, 'at_ms': p.atMs}, 'id = ?', [p.id]);
+
+  /// Borra la foto y devuelve su archivo para eliminarlo del disco.
+  AudioAsset? deletePhoto(String id) {
+    final p = photo(id);
+    if (p == null) return null;
+    final a = asset(p.assetId);
+    db.transaction(() {
+      db.db.execute('DELETE FROM photos WHERE id = ?', [id]);
+      db.db.execute('DELETE FROM audio_assets WHERE id = ?', [p.assetId]);
+    });
+    return a;
+  }
+
+  // ---------- Índice de búsqueda (FTS5, dentro de la base cifrada) ----------
+  static const searchIndexVersion = '1';
+
+  /// Reconstruye el índice de una reunión: segmentos vigentes y notas propias.
+  void reindexMeeting(String meetingId) {
+    final segs = resolvedSegments(meetingId);
+    final notes = markers(meetingId).where((m) => m.note.trim().isNotEmpty);
+    db.transaction(() {
+      db.db.execute('DELETE FROM search_index WHERE meeting_id = ?', [meetingId]);
+      final stmt = db.db.prepare('INSERT INTO search_index (body, meeting_id, ref_kind, ref_id, at_ms) VALUES (?, ?, ?, ?, ?)');
+      try {
+        for (final s in segs) {
+          stmt.execute([s.text, meetingId, 'segment', s.id, s.startMs]);
+        }
+        for (final n in notes) {
+          stmt.execute([n.note, meetingId, 'note', n.id, n.atMs]);
+        }
+      } finally {
+        stmt.close();
+      }
+    });
+  }
+
+  void removeFromIndex(String meetingId) => db.db.execute('DELETE FROM search_index WHERE meeting_id = ?', [meetingId]);
+
+  /// Reconstruye todo el índice si cambió su versión (o si se pide).
+  void ensureSearchIndex({bool force = false}) {
+    if (!force && setting('search.index_version') == searchIndexVersion) return;
+    db.db.execute('DELETE FROM search_index');
+    for (final m in meetings()) {
+      reindexMeeting(m.id);
+    }
+    setSetting('search.index_version', searchIndexVersion);
+  }
+
+  /// Búsqueda de texto completo. [ftsQuery] ya debe estar en sintaxis FTS5.
+  List<Map<String, Object?>> searchIndex(String ftsQuery, {int limit = 30, String? meetingId}) => db.query(
+      'SELECT body, meeting_id, ref_kind, ref_id, at_ms, bm25(search_index) AS rank FROM search_index '
+      'WHERE search_index MATCH ? ${meetingId != null ? 'AND meeting_id = ?' : ''} ORDER BY rank LIMIT ?',
+      [ftsQuery, if (meetingId != null) meetingId, limit]);
   List<Marker> markers(String meetingId) => db
       .query('SELECT * FROM markers WHERE meeting_id = ? ORDER BY at_ms', [meetingId])
       .map((r) => Marker(id: r['id'] as String, meetingId: meetingId, atMs: r['at_ms'] as int, label: r['label'] as String, note: r['note'] as String, createdAt: r['created_at'] as int))

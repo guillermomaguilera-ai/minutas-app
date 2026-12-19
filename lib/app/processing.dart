@@ -15,6 +15,8 @@ import '../core/engines/contracts.dart';
 import '../core/engines/pipeline.dart';
 import '../core/jobs/job_queue.dart';
 import '../core/minutes/minute_document.dart';
+import '../core/minutes/llm_minutes.dart';
+import '../core/minutes/minute_editing.dart';
 import '../core/minutes/minutes_engine.dart';
 import '../core/minutes/text_utils.dart';
 import '../core/model/entities.dart';
@@ -199,8 +201,20 @@ void registerProcessingHandlers(AppServices s) {
   s.jobs.register('generate_minutes', (ctx) async {
     final meetingId = ctx.job.meetingId!;
     ctx.report(stage: 'Generando minuta', progress: null);
-    final doc = buildMinute(s, meetingId, MinuteConfig.fromJson((ctx.job.payload['config'] as Map?)?.cast() ?? const {}));
-    s.repo.saveMinuteVersion(meetingId, doc, reason: ctx.job.payload['reason'] as String? ?? 'Generada');
+    final config = MinuteConfig.fromJson((ctx.job.payload['config'] as Map?)?.cast() ?? const {});
+    final useLlm = ctx.job.payload['engine'] != 'rules';
+    final r = await buildMinuteSmart(s, meetingId, config, useLlm: useLlm, onProgress: (stage, f) => ctx.report(stage: stage, progress: f), isCancelled: () => ctx.isCancelled);
+    var reason = ctx.job.payload['reason'] as String? ?? 'Generada';
+    if (r.note != null) reason = '$reason. ${r.note}';
+    final cur = s.repo.latestMinute(meetingId);
+    if (ctx.job.payload['merge'] == true && cur != null) {
+      // Conserva secciones bloqueadas y las editadas por el usuario (puede compararlas con "Configurar y regenerar").
+      final merged = mergeRegeneration(cur.document, r.doc);
+      if (merged.pending.isNotEmpty) reason = '$reason. Se conservaron ${merged.pending.length} sección(es) editadas por usted';
+      s.repo.saveMinuteVersion(meetingId, merged.document, reason: reason, parentId: cur.id);
+    } else {
+      s.repo.saveMinuteVersion(meetingId, r.doc, reason: reason, parentId: cur?.id);
+    }
   });
 }
 
@@ -219,7 +233,37 @@ MeetingContext meetingContext(AppServices s, String meetingId) {
     manualContext: m.manualContext,
     glossary: s.repo.glossary().map((g) => g.term).toList(),
     knownNames: {for (final p in people) normalize(p.displayName.split(' ').first): 'person:${p.id}'},
+    notes: [for (final mk in s.repo.markers(meetingId).where((mk) => mk.note.trim().isNotEmpty)) ContextNote(id: mk.id, atMs: mk.atMs, text: mk.note)],
+    photos: [for (final ph in s.repo.photos(meetingId)) ContextPhoto(id: ph.id, atMs: ph.atMs, caption: ph.caption)],
   );
+}
+
+class SmartMinute {
+  SmartMinute(this.doc, this.note);
+  final MinuteDocument doc;
+
+  /// Aclaración para el historial (p. ej. por qué se usó el motor por reglas).
+  final String? note;
+}
+
+/// Genera con la IA local si está instalada y habilitada; si no, o si falla, usa el motor por reglas.
+Future<SmartMinute> buildMinuteSmart(AppServices s, String meetingId, MinuteConfig config, {bool useLlm = true, LlmProgress? onProgress, bool Function()? isCancelled}) async {
+  final ctx = meetingContext(s, meetingId);
+  if (useLlm && s.llm.enabled && ctx.segments.isNotEmpty && await s.llm.installedSelected() != null) {
+    try {
+      final doc = await s.llm.use((llm) {
+        onProgress?.call('Cargando la IA local', null);
+        return LlmMinutesGenerator(llm).generate(ctx, config, onProgress: onProgress, isCancelled: isCancelled);
+      });
+      return SmartMinute(doc, null);
+    } on LlmCancelled {
+      throw JobCancelled();
+    } catch (e) {
+      if (isCancelled?.call() ?? false) throw JobCancelled();
+      return SmartMinute(RuleBasedMinutesGenerator().generate(ctx, config), 'La IA local falló ($e); se usó el motor por reglas.');
+    }
+  }
+  return SmartMinute(RuleBasedMinutesGenerator().generate(ctx, config), null);
 }
 
 MinuteDocument buildMinute(AppServices s, String meetingId, MinuteConfig config) => RuleBasedMinutesGenerator().generate(meetingContext(s, meetingId), config);
@@ -237,7 +281,7 @@ Future<void> importAudioFile(AppServices s, String meetingId, File f) async {
   final bytes = f.readAsBytesSync();
   final info = parseWav(bytes); // lanza UnsupportedAudioFormat con mensaje claro
   if (info.durationMs < 1000) throw UnsupportedAudioFormat('El audio dura menos de 1 segundo.');
-  final existing = s.repo.meetingAssets(meetingId);
+  final existing = s.repo.meetingAssets(meetingId).where((a) => a.kind == 'meeting_segment' || a.kind == 'meeting_import').toList();
   final offset = existing.fold<int>(0, (a, x) => a + x.durationMs);
   final a = await s.store.putBytes(bytes, relativePath: 'meetings/$meetingId/import_${existing.length}.wav', kind: 'meeting_import', meetingId: meetingId, durationMs: info.durationMs, sampleRate: info.sampleRate, segmentIndex: existing.length, offsetMs: offset);
   s.repo.addAsset(a);

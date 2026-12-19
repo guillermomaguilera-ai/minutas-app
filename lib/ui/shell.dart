@@ -3,11 +3,13 @@ import 'package:material_ui/material_ui.dart';
 import '../core/i18n/strings.dart';
 import '../core/model/entities.dart';
 import 'app_state.dart';
+import 'screens/ask_screen.dart';
 import 'screens/meeting_screen.dart';
 import 'screens/meetings_screen.dart';
 import 'screens/people_screen.dart';
 import 'screens/recording_screen.dart';
 import 'screens/settings_screen.dart';
+import 'screens/tasks_screen.dart';
 import 'screens/templates_screen.dart';
 
 /// Navegación principal: riel lateral en pantallas anchas (Windows, tabletas) y
@@ -21,18 +23,26 @@ class Shell extends StatefulWidget {
 class _ShellState extends State<Shell> {
   int _index = 0;
 
-  static const _pages = <Widget>[MeetingsScreen(), PeopleScreen(), TemplatesScreen(), SettingsScreen()];
+  // Reuniones, Preguntar, Tareas, Personas, Plantillas (sólo en pantallas anchas; en teléfonos está en Configuración), Configuración.
+  static const _pages = <Widget>[MeetingsScreen(), AskScreen(), TasksScreen(), PeopleScreen(), TemplatesScreen(), SettingsScreen()];
 
   @override
   Widget build(BuildContext context) {
     final app = AppScope.of(context);
     final wide = MediaQuery.sizeOf(context).width >= 760;
-    final destinations = [
+    final all = [
       (Icons.event_note_outlined, Icons.event_note, tr('nav.meetings')),
+      (Icons.question_answer_outlined, Icons.question_answer, 'Preguntar'),
+      (Icons.task_alt_outlined, Icons.task_alt, 'Tareas'),
       (Icons.people_outline, Icons.people, tr('nav.people')),
       (Icons.description_outlined, Icons.description, tr('nav.templates')),
       (Icons.settings_outlined, Icons.settings, tr('nav.settings')),
     ];
+    // En teléfonos la barra inferior muestra 5 destinos; Plantillas se abre desde Configuración.
+    final visible = wide ? [0, 1, 2, 3, 4, 5] : [0, 1, 2, 3, 5];
+    final destinations = [for (final i in visible) all[i]];
+    if (!visible.contains(_index)) _index = 5;
+    final selected = visible.indexOf(_index);
     final body = Column(children: [
       const _Banners(),
       Expanded(child: IndexedStack(index: _index, children: _pages)),
@@ -42,8 +52,8 @@ class _ShellState extends State<Shell> {
         body: SafeArea(
           child: Row(children: [
             NavigationRail(
-              selectedIndex: _index,
-              onDestinationSelected: (i) => setState(() => _index = i),
+              selectedIndex: selected,
+              onDestinationSelected: (i) => setState(() => _index = visible[i]),
               labelType: NavigationRailLabelType.all,
               leading: Padding(padding: const EdgeInsets.symmetric(vertical: 12), child: Icon(Icons.record_voice_over, color: Theme.of(context).colorScheme.primary, size: 32, semanticLabel: tr('app.title'))),
               destinations: [for (final d in destinations) NavigationRailDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: Text(d.$3))],
@@ -59,8 +69,8 @@ class _ShellState extends State<Shell> {
       body: SafeArea(child: body),
       floatingActionButton: _recordingFab(app),
       bottomNavigationBar: NavigationBar(
-        selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        selectedIndex: selected,
+        onDestinationSelected: (i) => setState(() => _index = visible[i]),
         destinations: [for (final d in destinations) NavigationDestination(icon: Icon(d.$1), selectedIcon: Icon(d.$2), label: d.$3)],
       ),
     );

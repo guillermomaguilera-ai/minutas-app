@@ -3,9 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show rootBundle;
+import 'package:image/image.dart' as img;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
@@ -22,6 +24,7 @@ import '../core/transfer/data_package.dart';
 import '../engines/model_manager.dart';
 import '../platform/secure_key_provider.dart';
 import '../platform/system_info.dart';
+import 'llm_service.dart';
 import 'processing.dart';
 
 class RecoveryNotice {
@@ -46,6 +49,7 @@ class AppServices {
   late final ModelManager models;
   late final SystemInfo system;
   late final DataPackager packager;
+  late final LlmService llm;
   final recoveryNotices = <RecoveryNotice>[];
   final interruptedJobs = <ProcessingJob>[];
   String? encryptionWarning;
@@ -73,6 +77,8 @@ class AppServices {
     s.system = SystemInfo(s.dataDir.path)..startMonitoring();
     s.models = ModelManager(Directory(p.join(s.dataDir.path, 'modelos')), freeBytes: () => s.system.cachedFreeBytes ?? (1 << 62));
     s.packager = DataPackager(s.repo, s.store);
+    s.llm = LlmService(s.repo, s.models);
+    s.repo.ensureSearchIndex();
     s.jobs = JobQueue(s.db);
     registerProcessingHandlers(s);
     s.interruptedJobs.addAll(s.jobs.recoverAfterRestart());
@@ -108,6 +114,7 @@ class AppServices {
     final existing = repo.meetingAssets(m.meetingId, kind: 'meeting_segment');
     var baseIndex = existing.length;
     var baseOffset = existing.fold<int>(0, (a, s) => a + s.durationMs);
+    final startOffset = baseOffset;
     for (final s in m.segments) {
       final f = File(p.join(dir.path, s.fileName));
       if (!f.existsSync()) continue;
@@ -119,22 +126,35 @@ class AppServices {
     }
     // Eventos (pausas, interrupciones) y marcadores quedan en el registro de la reunión.
     for (final e in m.events.where((e) => e['type'] == 'marker')) {
-      repo.addMarker(Marker(id: const Uuid().v4(), meetingId: m.meetingId, atMs: (e['atMs'] as int?) ?? 0, label: (e['label'] as String?) ?? 'Marcador', note: (e['note'] as String?) ?? ''));
+      repo.addMarker(Marker(id: const Uuid().v4(), meetingId: m.meetingId, atMs: startOffset + ((e['atMs'] as int?) ?? 0), label: (e['label'] as String?) ?? 'Marcador', note: (e['note'] as String?) ?? ''));
     }
     dir.deleteSync(recursive: true);
   }
 
   Future<void> _installBuiltInTemplates() async {
-    final existing = repo.templates().where((t) => t.isBuiltIn).map((t) => t.id).toSet();
+    // Las plantillas de ejemplo se actualizan con cada versión de la app (v2: notas propias y fotos).
+    const builtinVersion = 2;
+    final upgrade = repo.setting('templates.builtin_version') != '$builtinVersion';
+    final current = {for (final t in repo.templates().where((t) => t.isBuiltIn)) t.id: t};
+    final existing = upgrade ? <String>{} : current.keys.toSet();
     const builtins = {
-      'builtin-ejecutiva': ('Minuta ejecutiva (ejemplo)', 'Resumen, decisiones, tabla de tareas y diagrama.', 'assets/templates/ejecutiva.docx'),
-      'builtin-formal': ('Acta formal (ejemplo)', 'Acta con asistentes, orden del día, resoluciones y firmas.', 'assets/templates/formal.docx'),
+      'builtin-ejecutiva': ('Minuta ejecutiva (ejemplo)', 'Resumen, decisiones, tareas, notas propias, diagrama e imágenes.', 'assets/templates/ejecutiva.docx'),
+      'builtin-formal': ('Acta formal (ejemplo)', 'Acta con asistentes, orden del día, resoluciones, notas, imágenes y firmas.', 'assets/templates/formal.docx'),
     };
     for (final e in builtins.entries) {
       if (existing.contains(e.key)) continue;
       final bytes = (await rootBundle.load(e.value.$3)).buffer.asUint8List();
-      await addTemplate(bytes, name: e.value.$1, description: e.value.$2, id: e.key, builtIn: true);
+      final old = current[e.key];
+      await addTemplate(bytes, name: e.value.$1, description: e.value.$2, id: e.key, builtIn: true, version: builtinVersion);
+      if (old != null && old.assetId != repo.templates().firstWhere((t) => t.id == e.key).assetId) {
+        final a = repo.asset(old.assetId);
+        if (a != null) {
+          store.delete(a);
+          db.db.execute('DELETE FROM audio_assets WHERE id = ?', [a.id]);
+        }
+      }
     }
+    repo.setSetting('templates.builtin_version', '$builtinVersion');
   }
 
   Future<TemplateRecord> addTemplate(Uint8List bytes, {required String name, required String description, String? id, bool builtIn = false, int version = 1}) async {
@@ -152,6 +172,25 @@ class AppServices {
     );
     repo.saveTemplate(t, asset);
     return t;
+  }
+
+  /// Agrega una foto (pizarra, presentación, captura) a la reunión: se reduce a un
+  /// máximo de 2000 px, se guarda como JPEG y se cifra en reposo.
+  Future<MeetingPhoto> addPhoto(String meetingId, Uint8List original, {int? atMs, String source = 'file', String caption = ''}) async {
+    final prepared = await Isolate.run(() => preparePhoto(original));
+    final id = const Uuid().v4();
+    final asset = await store.putBytes(prepared.$1, relativePath: 'meetings/$meetingId/photo_$id.jpg', kind: 'photo', meetingId: meetingId);
+    repo.addAsset(asset);
+    final ph = MeetingPhoto(id: id, meetingId: meetingId, assetId: asset.id, atMs: atMs, caption: caption, width: prepared.$2, height: prepared.$3, source: source);
+    repo.addPhoto(ph);
+    return ph;
+  }
+
+  Future<Uint8List> photoBytes(MeetingPhoto p) async => store.read(repo.asset(p.assetId)!);
+
+  void deletePhoto(String id) {
+    final a = repo.deletePhoto(id);
+    if (a != null) store.delete(a);
   }
 
   /// Elimina una reunión y sus archivos locales.
@@ -184,4 +223,16 @@ class AppServices {
     }
     return n;
   }
+}
+
+/// Decodifica, orienta según EXIF, reduce y recodifica como JPEG. Devuelve (bytes, ancho, alto).
+(Uint8List, int, int) preparePhoto(Uint8List original) {
+  final decoded = img.decodeImage(original);
+  if (decoded == null) throw const FormatException('El archivo no es una imagen admitida (JPEG, PNG, BMP, GIF o WebP).');
+  var im = img.bakeOrientation(decoded);
+  const maxSide = 2000;
+  if (im.width > maxSide || im.height > maxSide) {
+    im = im.width >= im.height ? img.copyResize(im, width: maxSide) : img.copyResize(im, height: maxSide);
+  }
+  return (Uint8List.fromList(img.encodeJpg(im, quality: 85)), im.width, im.height);
 }

@@ -97,7 +97,14 @@ class _ExportTabState extends State<ExportTab> {
       final participants = [
         for (final p in repo.participants(widget.meetingId)) {'nombre': p.displayName, 'organizacion': p.organization, 'cargo': p.role},
       ];
-      final data = minuteToTemplateData(cur.document, versionNumber: cur.number, approved: cur.isApproved, participants: participants, images: images);
+      final photos = <ImageData>[];
+      for (final i in cur.document.ofType(ItemType.image)) {
+        final ph = i.attachmentId == null ? null : repo.photo(i.attachmentId!);
+        if (ph == null) continue;
+        final bytes = await app.s.photoBytes(ph);
+        photos.add(ImageData(bytes, ph.width, ph.height, maxWidthCm: 15, extension: 'jpeg', caption: '${i.text}${ph.atMs != null && !i.text.contains(formatMs(ph.atMs!)) ? ' (minuto ${formatMs(ph.atMs!)})' : ''}'));
+      }
+      final data = minuteToTemplateData(cur.document, versionNumber: cur.number, approved: cur.isApproved, participants: participants, images: images, photos: photos);
       final r = DocxTemplateEngine().render(bytes, data);
       inspectTemplate(r.bytes); // valida que el resultado sea un paquete DOCX bien formado
       return r;

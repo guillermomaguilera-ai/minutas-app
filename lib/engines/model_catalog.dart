@@ -7,6 +7,7 @@
 import '../core/engines/contracts.dart';
 
 const _gh = 'https://github.com/k2-fsa/sherpa-onnx/releases/download';
+const _hf = 'https://huggingface.co';
 
 const modelCatalog = <ModelDescriptor>[
   ModelDescriptor(
@@ -94,7 +95,43 @@ const modelCatalog = <ModelDescriptor>[
     recommendedFor: {'windows'},
     qualityNote: 'Alta calidad',
   ),
+  // ---- Modelos de lenguaje locales (opcionales) para redactar minutas y responder preguntas.
+  // Archivos GGUF publicados por Unsloth a partir de los modelos Qwen3 (Apache-2.0),
+  // fijados a una revisión concreta del repositorio. SHA-256 verificado el 2026-12-19.
+  ModelDescriptor(
+    id: 'llm-qwen3-4b',
+    name: 'IA local para minutas: Qwen3 4B Instruct (Q4_K_M)',
+    kind: ModelKind.language,
+    version: 'Qwen3-4B-Instruct-2507-Q4_K_M',
+    license: 'Apache-2.0',
+    licenseUrl: 'https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507/blob/main/LICENSE',
+    url: '$_hf/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/a06e946bb6b655725eafa393f4a9745d460374c9/Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+    downloadBytes: 2497281120,
+    files: [ModelFile(path: 'Qwen3-4B-Instruct-2507-Q4_K_M.gguf', sha256: '3605803b982cb64aead44f6c1b2ae36e3acdb41d8e46c8a94c6533bc4c67e597', sizeBytes: 2497281120)],
+    minRamMb: 4500,
+    description: 'Redacta la minuta (resumen, decisiones, tareas), amplía sus notas y responde preguntas sobre sus reuniones. Recomendado en PC con 8 GB de RAM o más.',
+    recommendedFor: {'windows'},
+    qualityNote: 'Mejor redacción',
+  ),
+  ModelDescriptor(
+    id: 'llm-qwen3-1.7b',
+    name: 'IA local para minutas: Qwen3 1.7B (Q4_K_M)',
+    kind: ModelKind.language,
+    version: 'Qwen3-1.7B-Q4_K_M',
+    license: 'Apache-2.0',
+    licenseUrl: 'https://huggingface.co/Qwen/Qwen3-1.7B/blob/main/LICENSE',
+    url: '$_hf/unsloth/Qwen3-1.7B-GGUF/resolve/d7f544eead698dbd1f15126ef60b45a1e1933222/Qwen3-1.7B-Q4_K_M.gguf',
+    downloadBytes: 1107409472,
+    files: [ModelFile(path: 'Qwen3-1.7B-Q4_K_M.gguf', sha256: 'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897', sizeBytes: 1107409472)],
+    minRamMb: 2500,
+    description: 'Versión liviana para teléfonos. Más rápida, pero comete más errores de clasificación (la app los marca para revisión).',
+    recommendedFor: {'android'},
+    qualityNote: 'Liviano',
+  ),
 ];
+
+/// Modelos de lenguaje del catálogo.
+List<ModelDescriptor> get languageModels => modelCatalog.where((m) => m.kind == ModelKind.language).toList();
 
 ModelDescriptor? catalogById(String id) {
   for (final m in modelCatalog) {

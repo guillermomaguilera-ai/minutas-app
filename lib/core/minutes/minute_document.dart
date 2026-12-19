@@ -25,6 +25,8 @@ enum ItemType {
   dependency,
   openQuestion,
   pending,
+  note,
+  image,
 }
 
 const itemTypeLabels = {
@@ -41,6 +43,8 @@ const itemTypeLabels = {
   ItemType.dependency: 'Dependencia',
   ItemType.openQuestion: 'Pregunta abierta',
   ItemType.pending: 'Asunto pendiente',
+  ItemType.note: 'Nota propia',
+  ItemType.image: 'Imagen',
 };
 
 enum TaskStatus { pending, inProgress, done }
@@ -147,6 +151,9 @@ class MinuteItem {
     this.reviewReason,
     this.relatedIds = const [],
     this.parentTopicId,
+    this.detail,
+    this.attachmentId,
+    this.atMs,
   });
   final String id;
   ItemType type;
@@ -161,7 +168,8 @@ class MinuteItem {
   TaskStatus taskStatus;
   List<EvidenceReference> evidence;
 
-  /// 'model' | 'manual' | 'manual_context' (contexto aportado manualmente, no dicho en la reunión).
+  /// 'model' (reglas) | 'llm' (redactado por la IA local) | 'manual' | 'manual_context'
+  /// (contexto aportado manualmente, no dicho en la reunión) | 'user_note' | 'photo'.
   String origin;
   bool needsReview;
   String? reviewReason;
@@ -171,6 +179,15 @@ class MinuteItem {
 
   /// Para subtemas en el mapa conceptual.
   String? parentTopicId;
+
+  /// Texto complementario: ampliación de una nota propia (IA local) o extracto literal.
+  String? detail;
+
+  /// Foto asociada (tipo [ItemType.image]).
+  String? attachmentId;
+
+  /// Momento de la reunión al que está anclado (notas y fotos).
+  int? atMs;
 
   Map<String, Object?> toJson() => {
         'id': id,
@@ -188,6 +205,9 @@ class MinuteItem {
         'reviewReason': reviewReason,
         'relatedIds': relatedIds,
         'parentTopicId': parentTopicId,
+        if (detail != null) 'detail': detail,
+        if (attachmentId != null) 'attachmentId': attachmentId,
+        if (atMs != null) 'atMs': atMs,
       };
   static MinuteItem fromJson(Map<String, Object?> j) => MinuteItem(
         id: j['id'] as String,
@@ -205,6 +225,9 @@ class MinuteItem {
         reviewReason: j['reviewReason'] as String?,
         relatedIds: (j['relatedIds'] as List? ?? const []).cast<String>(),
         parentTopicId: j['parentTopicId'] as String?,
+        detail: j['detail'] as String?,
+        attachmentId: j['attachmentId'] as String?,
+        atMs: j['atMs'] as int?,
       );
 }
 

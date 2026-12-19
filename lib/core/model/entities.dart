@@ -471,6 +471,48 @@ class Marker {
   final int createdAt;
 }
 
+/// Foto de pizarra o presentación, cifrada en reposo y anclada al minuto de la reunión.
+class MeetingPhoto {
+  MeetingPhoto({required this.id, required this.meetingId, required this.assetId, this.atMs, this.caption = '', this.width = 0, this.height = 0, this.source = 'file', int? createdAt})
+      : createdAt = createdAt ?? nowMs();
+  final String id;
+  final String meetingId;
+  final String assetId;
+
+  /// Minuto de la grabación en que se tomó (null si se agregó después sin indicar momento).
+  int? atMs;
+  String caption;
+  final int width;
+  final int height;
+
+  /// 'camera' | 'clipboard' | 'file'
+  final String source;
+  final int createdAt;
+
+  Map<String, Object?> toRow() => {
+        'id': id,
+        'meeting_id': meetingId,
+        'asset_id': assetId,
+        'at_ms': atMs,
+        'caption': caption,
+        'width': width,
+        'height': height,
+        'source': source,
+        'created_at': createdAt,
+      };
+  static MeetingPhoto fromRow(Map<String, Object?> r) => MeetingPhoto(
+        id: r['id'] as String,
+        meetingId: r['meeting_id'] as String,
+        assetId: r['asset_id'] as String,
+        atMs: r['at_ms'] as int?,
+        caption: r['caption'] as String? ?? '',
+        width: r['width'] as int? ?? 0,
+        height: r['height'] as int? ?? 0,
+        source: r['source'] as String? ?? 'file',
+        createdAt: r['created_at'] as int,
+      );
+}
+
 class ProcessingJob {
   ProcessingJob({
     required this.id,

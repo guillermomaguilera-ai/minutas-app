@@ -10,6 +10,8 @@ const _months = {
   'septiembre': 9, 'setiembre': 9, 'octubre': 10, 'noviembre': 11, 'diciembre': 12,
 };
 
+String isoDate(DateTime d) => _iso(d);
+
 String _iso(DateTime d) => '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
 DueDate? interpretDueDate(String sentence, DateTime reference) {

@@ -24,7 +24,7 @@ String _plazo(MinuteItem i) {
   return i.due!.confirmed ? prop : '$prop (propuesta, revisar)';
 }
 
-TemplateData minuteToTemplateData(MinuteDocument doc, {required int versionNumber, required bool approved, List<Map<String, String>> participants = const [], Map<String, ImageData> images = const {}}) {
+TemplateData minuteToTemplateData(MinuteDocument doc, {required int versionNumber, required bool approved, List<Map<String, String>> participants = const [], Map<String, ImageData> images = const {}, List<ImageData> photos = const []}) {
   final topics = doc.ofType(ItemType.topic).toList();
   String who(MinuteItem i) => i.speakerKeys.map(doc.speakerLabel).join(', ');
   List<Map<String, String>> simple(Iterable<MinuteItem> xs) => [
@@ -33,7 +33,13 @@ TemplateData minuteToTemplateData(MinuteDocument doc, {required int versionNumbe
             'texto': i.text,
             'minuto': _minuto(i),
             'participante': who(i),
-            'origen': i.origin == 'manual_context' ? 'Contexto manual' : (i.origin == 'manual' ? 'Agregado manualmente' : 'Reunión'),
+            'origen': switch (i.origin) {
+              'manual_context' => 'Contexto manual',
+              'manual' => 'Agregado manualmente',
+              'llm' => 'Reunión (redactado por IA local)',
+              'user_note' => 'Nota propia',
+              _ => 'Reunión',
+            },
             'tipo': itemTypeLabels[i.type]!,
             'revision': i.needsReview ? 'Requiere revisión' : '',
           }
@@ -84,7 +90,12 @@ TemplateData minuteToTemplateData(MinuteDocument doc, {required int versionNumbe
       'riesgos': simple([...doc.ofType(ItemType.risk), ...doc.ofType(ItemType.dependency)]),
       'propuestas': simple(doc.ofType(ItemType.proposal)),
       'desacuerdos': simple(doc.ofType(ItemType.disagreement)),
+      'notas': [
+        for (final i in doc.ofType(ItemType.note))
+          {'texto': i.text, 'ampliacion': i.detail ?? '', 'minuto': i.atMs == null ? '—' : formatMs(i.atMs!)}
+      ],
     },
     images: images,
+    imageLists: {'fotos': photos},
   );
 }
