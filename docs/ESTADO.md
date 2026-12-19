@@ -17,12 +17,13 @@
 - Paquetes .minuta cifrados (copia completa o selección) con verificación, vista previa y conflictos sin sobrescritura.
 - Interfaz completa (todas las pantallas) recorrida por una prueba automática.
 - APK Android arm64 compilado.
+- Instalador de Windows (Inno Setup, por usuario) compilado y publicado como versión v1.0.0 en el repositorio.
 
 ## Parcial (implementado pero sin verificar en el entorno real)
 - **Android en teléfono real**: el APK compila, pero no se probó en un dispositivo (grabación con pantalla bloqueada,
   interrupción por llamadas, servicio en primer plano, permisos, rendimiento y temperatura).
-- **Windows**: ver la última ejecución del flujo de GitHub Actions; las APIs de espacio/RAM por FFI y el almacén seguro
-  de Windows no se probaron en un equipo de usuario.
+- **Windows**: compilado en GitHub Actions (29/29 pruebas en Windows, prueba de arranque de 20 s), instalado y abierto
+  en la laptop del usuario el 19/12/2026 sin errores. Falta recorrer grabación y procesamiento reales en ese equipo.
 - **Calidad con reuniones reales**: medido sólo con voces sintéticas.
 - **DOCX en Microsoft Word**: verificado sólo con LibreOffice.
 - **Internacionalización**: arquitectura lista, pero parte de los textos de pantallas aún no pasan por `tr()`.

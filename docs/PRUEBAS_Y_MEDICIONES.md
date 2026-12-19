@@ -31,7 +31,7 @@ reuniones reales (ruido, superposición, micrófono lejano, acentos). Falta medi
 - APK Android arm64 de publicación: compilado (54,7 MB), firmado con la clave de depuración local.
   Permisos verificados con `aapt`: micrófono, servicio en primer plano (micrófono), notificaciones, wake lock, Internet.
 - **No probado en un teléfono real** (el entorno no tiene emulador con aceleración).
-- Windows: compilación y prueba de arranque automatizadas en GitHub Actions (ver BUILD.md). Resultado: ver ESTADO.md.
+- Windows (GitHub Actions, windows-latest): 29/29 pruebas, compilación, instalador y prueba de arranque de 20 s: correctos. Instalado y abierto en la laptop del usuario sin errores.
 
 ## DOCX
 Las dos plantillas de ejemplo, completadas, se convirtieron a PDF con LibreOffice y se revisaron
