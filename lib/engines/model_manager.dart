@@ -4,6 +4,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:archive/archive_io.dart';
 import 'package:crypto/crypto.dart';
@@ -33,6 +34,31 @@ class InsufficientStorage implements Exception {
 
 Future<String> sha256OfFile(File f) async => (await sha256.bind(f.openRead()).first).toString();
 
+/// SHA-256 calculado en otro isolate (archivos de cientos de MB sin bloquear la interfaz).
+Future<String> sha256OfFileInBackground(String path) => Isolate.run(() => sha256OfFile(File(path)));
+
+/// Descomprime un .tar.bz2 y extrae sólo los archivos [wanted] en [outDir]. Se ejecuta en otro
+/// isolate: el decodificador bzip2 es sincrónico y tarda minutos con modelos grandes.
+Future<void> extractTarBz2InBackground(String source, String outDir, Set<String> wanted) => Isolate.run(() {
+      final tarPath = p.join(outDir, '_tmp.tar');
+      final input = InputFileStream(source);
+      final out = OutputFileStream(tarPath);
+      BZip2Decoder().decodeStream(input, out);
+      input.closeSync();
+      out.closeSync();
+      final tin = InputFileStream(tarPath);
+      TarDecoder().decodeStream(tin, keepEntries: false, callback: (entry) {
+        if (!entry.isFile) return;
+        final name = p.posix.basename(entry.name);
+        if (!wanted.contains(name)) return;
+        final o = OutputFileStream(p.join(outDir, name));
+        entry.writeContent(o);
+        o.closeSync();
+      });
+      tin.closeSync();
+      File(tarPath).deleteSync();
+    });
+
 class ModelManager {
   ModelManager(this.root, {this.freeBytes, HttpClient Function()? httpFactory}) : _http = httpFactory ?? HttpClient.new;
   final Directory root;
@@ -57,7 +83,7 @@ class ModelManager {
       present++;
       if (file.lengthSync() != f.sizeBytes) {
         problems.add('Tamaño incorrecto en ${f.path}');
-      } else if (deep && await sha256OfFile(file) != f.sha256) {
+      } else if (deep && await sha256OfFileInBackground(file.path) != f.sha256) {
         problems.add('Suma de verificación incorrecta en ${f.path}');
       }
     }
@@ -75,7 +101,7 @@ class ModelManager {
   }
 
   /// Descarga, verifica e instala. [onProgress] recibe bytes reales recibidos/total.
-  Future<void> download(ModelDescriptor m, {void Function(int received, int total)? onProgress, bool Function()? isCancelled}) async {
+  Future<void> download(ModelDescriptor m, {void Function(int received, int total)? onProgress, bool Function()? isCancelled, void Function(String stage)? onStage}) async {
     _checkSpace(m.downloadBytes + m.installedBytes);
     final tmpDir = Directory(p.join(root.path, '.tmp'))..createSync(recursive: true);
     final part = File(p.join(tmpDir.path, '${m.id}${p.extension(m.url) == '.bz2' ? '.tar.bz2' : p.extension(m.url)}.part'));
@@ -98,7 +124,7 @@ class ModelManager {
         onProgress?.call(received, total);
       }
       await sink.close();
-      await installFrom(m, part);
+      await installFrom(m, part, onStage: onStage);
     } finally {
       client.close(force: true);
       if (part.existsSync()) part.deleteSync();
@@ -107,7 +133,7 @@ class ModelManager {
 
   /// Instala desde un archivo local (.tar.bz2 publicado o un .onnx suelto) o una carpeta.
   /// Verifica SHA-256 de cada archivo antes de darlo por instalado. No sobrescribe un modelo válido.
-  Future<void> installFrom(ModelDescriptor m, FileSystemEntity source) async {
+  Future<void> installFrom(ModelDescriptor m, FileSystemEntity source, {void Function(String stage)? onStage}) async {
     final staging = Directory(p.join(root.path, '.staging', m.id));
     if (staging.existsSync()) staging.deleteSync(recursive: true);
     staging.createSync(recursive: true);
@@ -119,34 +145,20 @@ class ModelManager {
           if (src.existsSync()) await src.copy(p.join(staging.path, f.path));
         }
       } else if (source is File && (source.path.endsWith('.tar.bz2') || source.path.endsWith('.tar.bz2.part'))) {
-        final tarFile = File(p.join(staging.path, '_tmp.tar'));
-        final input = InputFileStream(source.path);
-        final out = OutputFileStream(tarFile.path);
-        BZip2Decoder().decodeStream(input, out);
-        input.closeSync();
-        out.closeSync();
-        final tin = InputFileStream(tarFile.path);
-        TarDecoder().decodeStream(tin, keepEntries: false, callback: (entry) {
-          if (!entry.isFile) return;
-          final name = p.posix.basename(entry.name);
-          if (!wanted.containsKey(name)) return;
-          final o = OutputFileStream(p.join(staging.path, name));
-          entry.writeContent(o);
-          o.closeSync();
-        });
-        tin.closeSync();
-        tarFile.deleteSync();
+        onStage?.call('Descomprimiendo… (puede tardar varios minutos)');
+        await extractTarBz2InBackground(source.path, staging.path, wanted.keys.toSet());
       } else if (source is File) {
         final name = p.basename(source.path).replaceAll('.part', '');
         final target = wanted.containsKey(name) ? name : (m.files.length == 1 ? m.files.single.path : name);
         await source.copy(p.join(staging.path, target));
       }
       final problems = <String>[];
+      onStage?.call('Verificando la integridad de los archivos…');
       for (final f in m.files) {
         final file = File(p.join(staging.path, f.path));
         if (!file.existsSync()) {
           problems.add('Falta ${f.path}');
-        } else if (await sha256OfFile(file) != f.sha256) {
+        } else if (await sha256OfFileInBackground(file.path) != f.sha256) {
           problems.add('La suma de verificación de ${f.path} no coincide');
         }
       }

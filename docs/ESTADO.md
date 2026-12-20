@@ -1,4 +1,9 @@
-# Estado del proyecto (versión 2.0.1, 19/12/2026)
+# Estado del proyecto (versión 2.0.2, 20/12/2026)
+
+## Corrección 2.0.2
+- Al terminar de descargar un modelo .tar.bz2 grande (Whisper small, 610 MB) la ventana quedaba "No responde"
+  durante la descompresión. Ahora la descompresión y la verificación SHA-256 corren en otro isolate y la tarjeta
+  muestra "Descomprimiendo…" y "Verificando…" (prueba `test/model_install_test.dart`).
 
 ## Corrección 2.0.1
 - Las pantallas que se abren encima de la principal (Modelos locales, Glosario, Almacenamiento, Copias de seguridad,

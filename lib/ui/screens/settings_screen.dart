@@ -65,6 +65,7 @@ class ModelsScreen extends StatefulWidget {
 class _ModelsScreenState extends State<ModelsScreen> {
   final Map<String, ModelState> _states = {};
   final Map<String, (int, int)> _progress = {};
+  final Map<String, String> _stage = {};
   final Set<String> _cancel = {};
 
   @override
@@ -157,13 +158,13 @@ class _ModelsScreenState extends State<ModelsScreen> {
           if (st != null && st.problems.isNotEmpty && st.status != ModelStatus.missing) Text(st.problems.join('; '), style: TextStyle(color: Theme.of(context).colorScheme.error)),
           if (prog != null) ...[
             const SizedBox(height: 6),
-            LinearProgressIndicator(value: prog.$2 > 0 ? prog.$1 / prog.$2 : null),
-            Text('${fmtBytes(prog.$1)} de ${fmtBytes(prog.$2)}', style: Theme.of(context).textTheme.bodySmall),
+            LinearProgressIndicator(value: _stage[m.id] != null ? null : (prog.$2 > 0 ? prog.$1 / prog.$2 : null)),
+            Text(_stage[m.id] ?? '${fmtBytes(prog.$1)} de ${fmtBytes(prog.$2)}', style: Theme.of(context).textTheme.bodySmall),
           ],
           const SizedBox(height: 6),
           Wrap(spacing: 8, runSpacing: 6, children: [
             if (prog == null && st?.status != ModelStatus.installed) FilledButton.icon(onPressed: () => _download(app, m), icon: const Icon(Icons.download), label: const Text('Descargar')),
-            if (prog != null) OutlinedButton.icon(onPressed: () => setState(() => _cancel.add(m.id)), icon: const Icon(Icons.cancel), label: const Text('Cancelar')),
+            if (prog != null && _stage[m.id] == null) OutlinedButton.icon(onPressed: () => setState(() => _cancel.add(m.id)), icon: const Icon(Icons.cancel), label: const Text('Cancelar')),
             if (prog == null) OutlinedButton.icon(onPressed: () => _importFile(app, m), icon: const Icon(Icons.file_open), label: const Text('Importar archivo')),
             if (prog == null && !Platform.isAndroid) OutlinedButton.icon(onPressed: () => _importDir(app, m), icon: const Icon(Icons.folder_open), label: const Text('Importar carpeta')),
             if (st?.status == ModelStatus.installed) ...[
@@ -196,12 +197,15 @@ class _ModelsScreenState extends State<ModelsScreen> {
     try {
       await app.s.models.download(m, onProgress: (r, t) {
         if (mounted) setState(() => _progress[m.id] = (r, t));
-      }, isCancelled: () => _cancel.contains(m.id));
+      }, isCancelled: () => _cancel.contains(m.id), onStage: (st) {
+        if (mounted) setState(() => _stage[m.id] = st);
+      });
       if (mounted) showMessage(context, '"${m.name}" instalado y verificado.');
     } catch (e) {
       if (mounted) showMessage(context, _cancel.contains(m.id) ? 'Descarga cancelada.' : 'No se pudo descargar: $e', error: !_cancel.contains(m.id));
     } finally {
       _progress.remove(m.id);
+      _stage.remove(m.id);
       await _refresh();
     }
   }
