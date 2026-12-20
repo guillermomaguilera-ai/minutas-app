@@ -116,3 +116,9 @@ Sección **Tareas** del menú: todas las tareas de todas las reuniones. Filtros 
 y por persona; vista lista o columnas (arrastrar para cambiar estado). Tocar una tarea permite cambiar estado,
 responsable y plazo (queda registrado como nueva versión de la minuta). Al iniciar una reunión con las mismas personas,
 aparece la tarjeta **Pendientes de reuniones anteriores**.
+
+### Demostración completa
+**Configuración > Crear demostración completa (con audio y voces)** crea un proyecto ficticio para conocer toda la app:
+personas con perfil de voz, tres reuniones con audio sintético que se procesan de verdad en su equipo, notas, fotos,
+tareas que pasan de una reunión a otra y búsqueda. Requiere los modelos de voz y de transcripción instalados.
+Todo queda marcado como demostración y se puede borrar.

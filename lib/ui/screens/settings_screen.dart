@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
 
 import '../../app/demo_data.dart';
+import '../../app/full_demo.dart';
 import '../../app/processing.dart';
 import '../../core/engines/contracts.dart';
 import '../../core/model/entities.dart';
@@ -31,9 +32,15 @@ class SettingsScreen extends StatelessWidget {
         _nav(context, Icons.menu_book, 'Glosario', 'Términos, nombres y siglas para corregir la transcripción', const GlossaryScreen()),
         _nav(context, Icons.backup, 'Copias de seguridad y transferencia', 'Paquetes cifrados para respaldar o trasladar reuniones', const BackupScreen()),
         ListTile(
+          leading: const Icon(Icons.auto_awesome),
+          title: const Text('Crear demostración completa (con audio y voces)'),
+          subtitle: const Text('Proyecto ficticio: 3 personas con perfil de voz, 3 reuniones con audio sintético, notas, fotos, tareas y búsqueda. Se procesa con los modelos instalados.'),
+          onTap: () => _fullDemo(context),
+        ),
+        ListTile(
           leading: const Icon(Icons.science),
-          title: const Text('Crear reunión de demostración'),
-          subtitle: const Text('Reunión ficticia, claramente marcada, para explorar las funciones sin grabar'),
+          title: const Text('Crear reunión de demostración rápida (sólo texto)'),
+          subtitle: const Text('Reunión ficticia sin audio, claramente marcada, para explorar las funciones sin modelos'),
           onTap: () {
             final app = AppScope.read(context);
             final id = createDemoMeeting(app.s);
@@ -44,6 +51,34 @@ class SettingsScreen extends StatelessWidget {
         _nav(context, Icons.info_outline, 'Acerca de, privacidad y limitaciones', 'Qué hace la aplicación y qué no', const AboutScreen()),
       ]),
     );
+  }
+
+  Future<void> _fullDemo(BuildContext context) async {
+    final app = AppScope.read(context);
+    final missing = await missingForFullDemo(app.s);
+    if (!context.mounted) return;
+    if (missing.isNotEmpty) {
+      showMessage(context, 'Para la demostración completa instale primero: ${missing.join(', ')} (Configuración > Modelos locales).', error: true);
+      return;
+    }
+    final llm = await app.s.llm.installedSelected() != null;
+    if (!context.mounted) return;
+    final ok = await confirm(
+        context,
+        'Demostración completa',
+        'Se crearán datos FICTICIOS, todos marcados como demostración:\n'
+            '• 3 personas inventadas con perfil de voz (voz sintética, generada por computadora).\n'
+            '• 3 reuniones encadenadas de un proyecto inventado, con audio sintético de 4 voces (una sin perfil, para ver un "desconocido"), notas propias y fotos de pizarra.\n\n'
+            'Las reuniones se procesan con los modelos reales de este equipo${llm ? ' y la minuta se redacta con la IA local' : ''}: '
+            'tardará ${llm ? 'unos 10 a 20 minutos' : 'unos 2 a 5 minutos'}. Puede seguir usando la app; el avance se ve en cada reunión.\n\n'
+            'Puede borrar las reuniones y personas de demostración cuando quiera.',
+        ok: 'Crear demostración');
+    if (!ok || !context.mounted) return;
+    final ids = await runWithProgress(context, 'Preparando la demostración (registrando voces)…', () => createFullDemo(app.s));
+    if (ids == null || !context.mounted) return;
+    app.changed();
+    showMessage(context, 'Demostración creada: se están procesando 3 reuniones. Al terminar, pruebe Preguntar y Tareas.');
+    Navigator.push(context, MaterialPageRoute<void>(builder: (_) => MeetingScreen(meetingId: ids.first)));
   }
 
   Widget _nav(BuildContext context, IconData icon, String title, String subtitle, Widget page) => ListTile(

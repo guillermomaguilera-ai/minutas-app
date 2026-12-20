@@ -50,6 +50,10 @@ void main() {
     expect(gen.classify('Si decidimos comprar, avisamos.'), isNot(ItemType.decision));
     expect(gen.classify('¿Acordamos entonces la fecha?'), ItemType.openQuestion);
     expect(gen.classify('Todavía no acordamos el monto.'), isNot(ItemType.decision));
+    // Transcripción sin signos de pregunta y compromisos con otros verbos.
+    expect(gen.classify('Quién puede hacer el estudio y cuánto cuesta.'), ItemType.openQuestion);
+    expect(gen.classify('Me comprometo a enviar el pedido mañana.'), ItemType.actionItem);
+    expect(gen.classify('Yo voy a contactar a dos consultoras antes del 15 de enero.'), ItemType.actionItem);
   });
 
   test('responsables y plazos sólo cuando hay evidencia; resto Sin asignar', () {

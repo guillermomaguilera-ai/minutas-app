@@ -389,12 +389,33 @@ class AppDatabase {
     }
   }
 
+  /// Inserta una fila. Con [replace] hace un "upsert" sobre la clave primaria (`id`, o `key`
+  /// en settings): actualiza la fila existente EN SU LUGAR. No se usa `INSERT OR REPLACE`
+  /// porque borra y vuelve a crear la fila, y eso dispara `ON DELETE CASCADE` sobre todos los
+  /// datos dependientes (audio, notas, trabajos, perfiles de voz…).
   void insert(String table, Map<String, Object?> row, {bool replace = false}) {
     final cols = row.keys.toList();
-    final sql = '${replace ? 'INSERT OR REPLACE' : 'INSERT'} INTO $table (${cols.join(',')}) '
-        'VALUES (${List.filled(cols.length, '?').join(',')})';
-    db.execute(sql, row.values.toList());
+    final values = 'VALUES (${List.filled(cols.length, '?').join(',')})';
+    if (!replace) {
+      db.execute('INSERT INTO $table (${cols.join(',')}) $values', row.values.toList());
+      return;
+    }
+    final key = _primaryKey(table);
+    if (key == null) {
+      db.execute('INSERT OR REPLACE INTO $table (${cols.join(',')}) $values', row.values.toList());
+      return;
+    }
+    final updates = cols.where((c) => !key.contains(c)).map((c) => '$c = excluded.$c').join(', ');
+    db.execute(
+        'INSERT INTO $table (${cols.join(',')}) $values ON CONFLICT(${key.join(',')}) DO ${updates.isEmpty ? 'NOTHING' : 'UPDATE SET $updates'}', row.values.toList());
   }
+
+  final Map<String, List<String>?> _pkCache = {};
+  List<String>? _primaryKey(String table) => _pkCache.putIfAbsent(table, () {
+        final cols = db.select('PRAGMA table_info($table)').where((r) => (r['pk'] as int) > 0).toList()
+          ..sort((a, b) => (a['pk'] as int).compareTo(b['pk'] as int));
+        return cols.isEmpty ? null : cols.map((r) => r['name'] as String).toList();
+      });
 
   void update(String table, Map<String, Object?> row, String where, List<Object?> args) {
     final sets = row.keys.map((k) => '$k = ?').join(', ');

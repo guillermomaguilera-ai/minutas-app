@@ -1,4 +1,17 @@
-# Estado del proyecto (versión 2.0.2, 20/12/2026)
+# Estado del proyecto (versión 2.1.0, 20/12/2026)
+
+## Versión 2.1.0
+- **Demostración completa** (Configuración > Crear demostración completa): 3 personas ficticias con perfil de voz
+  (voz sintética Piper), 3 reuniones encadenadas de un proyecto inventado con audio sintético de 4 voces, notas propias
+  y fotos de pizarra dibujadas. Se procesa con el pipeline real. Todo queda marcado como demostración.
+  Medido con modelos reales en Linux (whisper small, sin IA local): 107 s para las 3 reuniones; las 3 personas
+  identificadas en las 3 reuniones y la voz sin perfil quedó desconocida; en la 3.ª reunión una voz se partió en dos
+  grupos y uno quedó "ambiguo" (se corrige en la pestaña Hablantes). Audio generado con `tool/make_demo_audio.py`.
+- **Corrección importante (presente desde v1)**: guardar una reunión, persona o grupo de hablantes usaba
+  `INSERT OR REPLACE`, que borra y recrea la fila y dispara `ON DELETE CASCADE` (podía borrar audio, notas, trabajos o
+  autorizaciones asociadas). Ahora se actualiza en el lugar (`ON CONFLICT DO UPDATE`). Prueba `test/upsert_test.dart`.
+- Reglas de minuta: detecta tareas con "me comprometo" y "voy a contactar/consultar/…", y preguntas que la
+  transcripción escribió sin signos ("Quién puede…").
 
 ## Corrección 2.0.2
 - Al terminar de descargar un modelo .tar.bz2 grande (Whisper small, 610 MB) la ventana quedaba "No responde"

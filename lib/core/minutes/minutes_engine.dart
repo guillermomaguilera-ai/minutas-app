@@ -123,7 +123,7 @@ const _cues = <_Cue>[
   _Cue(ItemType.proposal, [r'\bpropongo\b', r'\bsugiero\b', r'\bpodriamos\b', r'\bdeberiamos\b', r'mi propuesta', r'que tal si', r'\bplanteo\b', r'\bprefiero\b', r'seria bueno', r'por que no']),
   _Cue(ItemType.pending, [r'queda pendiente', r'quedan pendientes', r'\ba definir\b', r'falta definir', r'sin definir', r'lo vemos mas adelante', r'queda abierto']),
   _Cue(ItemType.decision, [r'\bdecidimos\b', r'\bse decide\b', r'\bse decidio\b', r'queda decidido', r'\bacordamos\b', r'\bse acuerda\b', r'quedamos en que', r'\bse aprueba\b', r'\baprobamos\b', r'esta decidido', r'la decision es']),
-  _Cue(ItemType.actionItem, [r'\bme encargo\b', r'\bme ocupo\b', r'\byo me hago cargo\b', r'\bse encarga\b', r'\bse ocupa\b', r'queda a cargo', r'\bhay que\b', r'\btengo que\b', r'\bvoy a (?:enviar|mandar|pedir|preparar|hacer|llamar|revisar|armar|coordinar|averiguar|redactar|actualizar|cotizar)']),
+  _Cue(ItemType.actionItem, [r'\bme encargo\b', r'\bme ocupo\b', r'\byo me hago cargo\b', r'\bse encarga\b', r'\bse ocupa\b', r'queda a cargo', r'\bhay que\b', r'\btengo que\b', r'\bme comprometo\b', r'\bvoy a (?:enviar|mandar|pedir|preparar|hacer|llamar|revisar|armar|coordinar|averiguar|redactar|actualizar|cotizar|contactar|consultar|gestionar|escribir|confirmar|verificar|organizar|presentar|agendar|programar|buscar|conseguir|chequear|hablar)']),
   _Cue(ItemType.dependency, [r'depende de', r'dependemos de', r'sujeto a', r'una vez que', r'hasta que no']),
   _Cue(ItemType.risk, [r'\briesgo\b', r'\bpeligro\b', r'podria retrasar', r'\bretraso\b', r'\bdemora\b', r'puede fallar', r'aumenta(?:n)? los precios', r'\bcuidado\b']),
   _Cue(ItemType.conclusion, [r'en conclusion', r'\bconcluimos\b', r'en resumen', r'la conclusion']),
@@ -144,6 +144,8 @@ class RuleBasedMinutesGenerator implements MinutesGenerator {
   ItemType? classify(String sentence) {
     final n = normalize(sentence);
     if (n.trim().endsWith('?') || sentence.trim().startsWith('¿')) return ItemType.openQuestion;
+    // La transcripción automática a veces omite los signos de pregunta.
+    if (RegExp(r'^(quien|quienes|cuanto|cuantos|cuantas|cual|cuales)\b').hasMatch(n.trim())) return ItemType.openQuestion;
     for (final cue in _cues) {
       for (final p in cue.patterns) {
         if (RegExp(p).hasMatch(n)) {
@@ -307,7 +309,7 @@ class RuleBasedMinutesGenerator implements MinutesGenerator {
   void _assignOwner(MinuteItem item, String sentence, ResolvedSegment seg, MeetingContext ctx) {
     final n = normalize(sentence);
     // Compromiso en primera persona: el responsable es quien habla.
-    if (RegExp(r'\b(me encargo|me ocupo|yo me hago cargo|tengo que|voy a)\b').hasMatch(n)) {
+    if (RegExp(r'\b(me encargo|me ocupo|yo me hago cargo|tengo que|voy a|me comprometo)\b').hasMatch(n)) {
       if (seg.speakerKey.startsWith('person:') || seg.speakerKey.startsWith('cluster:')) {
         item.ownerKey = seg.speakerKey;
         item.ownerLabel = seg.speakerLabel;
